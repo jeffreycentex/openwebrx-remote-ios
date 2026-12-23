@@ -1,0 +1,135 @@
+# XcodeGen spec for the OpenWebRX Remote iOS app.
+#   brew install xcodegen
+#   xcodegen generate        # writes OwrxRemote.xcodeproj and OwrxRemote/Info.plist
+# The .xcodeproj is generated and not committed.
+name: OwrxRemote
+
+options:
+  bundleIdPrefix: org.jeffreyrandow
+  deploymentTarget:
+    iOS: "27.1"
+  createIntermediateGroups: true
+
+packages:
+  OwrxKit:
+    path: OwrxKit
+
+targets:
+  OwrxRemote:
+    type: application
+    platform: iOS
+    sources:
+      - path: OwrxRemote
+        excludes:
+          - "README.md"
+          - "Info.plist"
+      # Live Activity attributes, compiled into the app and the widget extension.
+      - path: Shared
+    dependencies:
+      - package: OwrxKit
+        product: OwrxKit
+      # Embedded in the app's PlugIns folder.
+      - target: OwrxRemoteWidgets
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.jeffreyrandow.OwrxRemote
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        # iPhone and iPad. iPad (and a regular-size window) gets the same
+        # ArrangementView split layout as the iPhone Duo's inner display.
+        TARGETED_DEVICE_FAMILY: "1,2"
+        # Apple silicon Macs run the iPad app ("Designed for iPad").
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "YES"
+        CODE_SIGN_STYLE: Automatic
+        # Your Apple team ID (Xcode > Settings > Accounts, or the 10-character
+        # ID shown under Signing & Capabilities), e.g. "ABCDE12345". Set it
+        # here AND in OwrxRemoteWidgets below so `xcodegen generate` doesn't
+        # reset the team you picked in Xcode.
+        DEVELOPMENT_TEAM: ""
+        GENERATE_INFOPLIST_FILE: "NO"
+        INFOPLIST_FILE: OwrxRemote/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: "YES"
+    info:
+      path: OwrxRemote/Info.plist
+      properties:
+        CFBundleDisplayName: OpenWebRX
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIBackgroundModes:
+          - audio
+        # Live Activity, and recordings visible in the Files app.
+        NSSupportsLiveActivities: true
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        # Most receivers are plain ws://. NSAllowsArbitraryLoads alone also
+        # covers LAN receivers. Do NOT add NSAllowsLocalNetworking here: Apple
+        # documents that NSAllowsArbitraryLoads is ignored (treated as NO) when
+        # NSAllowsLocalNetworking is present, which would block public ws:// receivers.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: OpenWebRX Remote connects to OpenWebRX receivers on your local network.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # iPad needs all four for Split View, Slide Over and Stage Manager.
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+
+  # Live Activity (Lock Screen and Dynamic Island; iPhone only, the app
+  # skips it where Live Activities aren't available). WidgetKit, SwiftUI and
+  # ActivityKit are linked automatically through Swift's `import`s.
+  OwrxRemoteWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "27.1"
+    sources:
+      - path: OwrxRemoteWidgets
+        excludes:
+          - "Info.plist"
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.jeffreyrandow.OwrxRemote.Widgets
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        TARGETED_DEVICE_FAMILY: "1,2"  # must match the app
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: "" # same team ID as the app target above
+        GENERATE_INFOPLIST_FILE: "NO"
+        INFOPLIST_FILE: OwrxRemoteWidgets/Info.plist
+        SKIP_INSTALL: "YES"
+    info:
+      path: OwrxRemoteWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: OpenWebRX
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+# Shared scheme, so `xcodebuild -scheme OwrxRemote` works from the command
+# line without opening Xcode first.
+schemes:
+  OwrxRemote:
+    build:
+      targets:
+        OwrxRemote: all
+    run:
+      config: Debug
+    archive:
+      config: Release
