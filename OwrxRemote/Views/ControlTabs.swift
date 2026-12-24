@@ -27,7 +27,7 @@ struct PresetGrid: View {
                                 .opacity(0.75)
                         }
                     }
-                    .buttonStyle(ChipStyle(isOn: radio.isCurrent(preset), minHeight: isCompact ? 40 : 46))
+                    .buttonStyle(TileStyle(isOn: radio.isCurrent(preset), minHeight: isCompact ? 40 : 46))
                     .contextMenu {
                         Button("Edit Preset…", systemImage: "pencil") { onEdit(preset) }
                         Button("Save Current Frequency & Mode", systemImage: "bookmark.fill") {
@@ -107,7 +107,10 @@ struct DigitalView: View {
             HStack(spacing: 8) { slot(0); slot(1) }
         } else if radio.tune.mode == .hdr {
             VStack(alignment: .leading, spacing: 4) {
-                if let m = radio.digital.latest, m.active { details(m, kind: "HD Radio") }
+                HStack(alignment: .top, spacing: 12) {
+                    HDArtwork(size: 96)
+                    if let m = radio.digital.latest, m.active { details(m, kind: "HD Radio") }
+                }
                 HDSyncLabel()
             }
         } else if let m = radio.digital.latest {
@@ -143,45 +146,83 @@ struct DigitalView: View {
     }
 }
 
+/// Channels to decode, and the messages from them.
 struct PacketView: View {
     @Environment(RadioController.self) private var radio
     @Environment(\.openURL) private var openURL
+    @State private var choice = PacketDecoder.aprs
+    @State private var expanded: Set<UUID> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            LogHeader(title: "Packets", file: CSVFile(name: "packet-log", text: CSV.packets(radio.packets)),
+            LogHeader(title: "Messages", file: CSVFile(name: "packet-log", text: CSV.packets(radio.packets)),
                       isEmpty: radio.packets.isEmpty) { radio.clearPackets() }
-            Button { radio.tune.packet ? radio.togglePacket() : listen() } label: {
-                Text(radio.tune.packet ? "Stop decoding" : "Decode APRS on 144.390 MHz")
+            VStack(spacing: 6) {
+                decoderRow("Packet and aircraft decoders", [.aprs, .acars, .vdl2])
+                decoderRow("Mesh decoders", [.meshtastic, .meshcore])
             }
-            .buttonStyle(ChipStyle(isOn: radio.tune.packet, minHeight: 36))
-            .disabled(radio.hasSession && !radio.hasPacketDecoder)
-            if radio.packets.isEmpty {
-                Text(radio.tune.packet ? "Listening for packets on \(FrequencyText.mhz(radio.tune.frequencyHz)) MHz…"
-                     : "To decode another frequency, tune to it and tap APRS under the modes.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 3), spacing: 5) {
+                ForEach(choice.channels, id: \.self) { hz in
+                    let isOn = radio.tune.decoder == choice && radio.tune.frequencyHz == hz
+                    Button {
+                        if isOn { radio.update { $0.setDecoder(nil) } } else { radio.tune(hz: hz, decoder: choice) }
+                    } label: { Text(Self.channel(hz)).font(.footnote.weight(.semibold).monospacedDigit()) }
+                        .buttonStyle(TileStyle(isOn: isOn, minHeight: 36))
+                        .accessibilityLabel("\(choice.label) on \(Self.channel(hz)) megahertz")
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                }
             }
+            .disabled(!radio.canUse(choice))
+            Text(hint).font(.footnote).foregroundStyle(.secondary)
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(radio.packets) { packet in row(packet) }
             }
         }
+        .onChange(of: radio.tune.decoder, initial: true) { _, new in if let new { choice = new } }
     }
 
-    private func listen() {
-        radio.tune(hz: 144_390_000, mode: .nfm)
-        radio.update { $0.packet = true }
+    /// No segment is selected when the choice is in the other row.
+    private func decoderRow(_ title: String, _ decoders: [PacketDecoder]) -> some View {
+        Picker(title, selection: Binding<PacketDecoder?>(
+            get: { decoders.contains(choice) ? choice : nil }, set: { if let new = $0 { choice = new } }
+        )) {
+            ForEach(decoders) { Text($0.label).tag(Optional($0)) }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    private static func channel(_ hz: Int) -> String { String(format: "%.3f", Double(hz) / 1e6) }
+
+    private var hint: String {
+        if !radio.canUse(choice) { return "This receiver doesn't decode \(choice.label)." }
+        if let decoder = radio.tune.decoder {
+            return "Decoding \(decoder.label) on \(FrequencyText.mhz(radio.tune.frequencyHz)) MHz. Tap the channel again to stop."
+        }
+        return "For another frequency, tune to it and choose \(choice.label) under the frequency."
     }
 
     private func row(_ packet: PacketMessage) -> some View {
-        HStack(alignment: .top) {
+        let title = [packet.flight, packet.source].filter { !$0.isEmpty }.joined(separator: " · ")
+            + (packet.isMesh && !packet.destination.isEmpty ? " → \(packet.destination)" : "")
+        let details = [packet.date.formatted(date: .omitted, time: .standard), packet.mode,
+                       packet.isAircraft ? FrequencyText.mhz(packet.frequencyHz) : "", packet.kind, packet.path]
+        return HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(packet.source.isEmpty ? packet.mode : packet.source).font(.footnote.weight(.semibold))
-                if !packet.comment.isEmpty { Text(packet.comment).font(.footnote).textSelection(.enabled) }
-                Text([packet.date.formatted(date: .omitted, time: .standard), packet.mode, packet.path]
-                    .filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(title.isEmpty ? packet.mode : title).font(.footnote.weight(.semibold))
+                if !packet.comment.isEmpty {
+                    // Aircraft messages can run to dozens of lines: tap for the rest.
+                    Text(packet.comment)
+                        .font(packet.isAircraft ? .caption.monospaced() : .footnote)
+                        .lineLimit(expanded.contains(packet.id) ? nil : 4)
+                }
+                Text(details.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { expanded.formSymmetricDifference([packet.id]) }
+            .contextMenu {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = "\(title)\n\(packet.comment)" }
             }
             Spacer(minLength: 0)
             if let url = mapURL(packet) {

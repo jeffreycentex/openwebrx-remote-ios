@@ -5,7 +5,7 @@
 name: OwrxRemote
 
 options:
-  bundleIdPrefix: org.jeffreyrandow
+  bundleIdPrefix: org.n5snt
   deploymentTarget:
     iOS: "27.1"
   createIntermediateGroups: true
@@ -33,7 +33,7 @@ targets:
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.jeffreyrandow.OwrxRemote
+        PRODUCT_BUNDLE_IDENTIFIER: org.n5snt.OwrxRemote
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
@@ -48,7 +48,7 @@ targets:
         # ID shown under Signing & Capabilities), e.g. "ABCDE12345". Set it
         # here AND in OwrxRemoteWidgets below so `xcodegen generate` doesn't
         # reset the team you picked in Xcode.
-        DEVELOPMENT_TEAM: ""
+        DEVELOPMENT_TEAM: "B2Q25RTCVC"
         GENERATE_INFOPLIST_FILE: "NO"
         INFOPLIST_FILE: OwrxRemote/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -102,14 +102,14 @@ targets:
       - path: Shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.jeffreyrandow.OwrxRemote.Widgets
+        PRODUCT_BUNDLE_IDENTIFIER: org.n5snt.OwrxRemote.Widgets
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
         TARGETED_DEVICE_FAMILY: "1,2"  # must match the app
         CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: "" # same team ID as the app target above
+        DEVELOPMENT_TEAM: "B2Q25RTCVC" # same team ID as the app target above
         GENERATE_INFOPLIST_FILE: "NO"
         INFOPLIST_FILE: OwrxRemoteWidgets/Info.plist
         SKIP_INSTALL: "YES"

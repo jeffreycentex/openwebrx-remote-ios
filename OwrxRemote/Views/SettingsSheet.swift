@@ -58,6 +58,12 @@ struct SettingsSheet: View {
                     }
                 }
 
+                Section {
+                    NavigationLink { MeshChannelList() } label: {
+                        LabeledContent("MeshCore channels", value: "\(radio.meshChannels.count)")
+                    }
+                } footer: { Text("Hashtag channels to read, besides Public.") }
+
                 Section("Appearance") {
                     Picker("Theme", selection: $radio.themeID) {
                         ForEach(Theme.all) { Text($0.label).tag($0.id) }
@@ -97,6 +103,40 @@ struct SettingsSheet: View {
         radio.setMagicKey(keyDraft)
         keyDraft = ""
         hasKey = radio.hasMagicKey
+    }
+}
+
+private struct MeshChannelList: View {
+    @Environment(RadioController.self) private var radio
+    @State private var draft = ""
+
+    private var new: String? { MeshChannel.normalized(draft).flatMap { radio.meshChannels.contains($0) ? nil : $0 } }
+
+    var body: some View {
+        List {
+            Section {
+                HStack {
+                    TextField("#channel", text: $draft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit(add)
+                    Button("Add", action: add).disabled(new == nil)
+                }
+            } footer: { Text("Type the exact name: capitals matter, and most channels use lowercase.") }
+            Section {
+                ForEach(radio.meshChannels, id: \.self) { Text($0) }
+                    .onDelete { radio.meshChannels.remove(atOffsets: $0) }
+            }
+        }
+        .navigationTitle("MeshCore Channels")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { EditButton() }
+    }
+
+    private func add() {
+        guard let new else { return }
+        radio.meshChannels.append(new)
+        draft = ""
     }
 }
 

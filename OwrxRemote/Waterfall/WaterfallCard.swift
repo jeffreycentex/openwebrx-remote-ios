@@ -84,7 +84,7 @@ struct WaterfallCard: View {
                 Menu("Receiver bookmarks") {
                     ForEach(radio.bookmarks) { bookmark in
                         Button("\(bookmark.name) – \(FrequencyText.mhz(bookmark.frequencyHz))") {
-                            radio.tune(hz: bookmark.frequencyHz, mode: bookmark.mode)
+                            radio.tune(hz: bookmark.frequencyHz, mode: bookmark.mode, decoder: bookmark.decoder)
                         }
                     }
                 }
@@ -140,19 +140,19 @@ struct WaterfallCard: View {
 
     /// Names of bookmarks and presets in view, skipping any that would overlap.
     private func markers(_ frame: WaterfallFrame, width: CGFloat) -> some View {
-        struct Marker: Identifiable { let id: String; let name: String; let hz: Int; let mode: OwrxMode?; let x: CGFloat }
-        let all = radio.bookmarks.map { ("b\($0.id)", $0.name, $0.frequencyHz, $0.mode) }
-            + radio.settings.presets.map { ("p\($0.id)", $0.name, $0.frequencyHz, $0.mode) }
+        struct Marker: Identifiable { let id: String; let name: String; let hz: Int; let mode: OwrxMode?; let decoder: PacketDecoder?; let x: CGFloat }
+        let all = radio.bookmarks.map { ("b\($0.id)", $0.name, $0.frequencyHz, $0.mode, $0.decoder) }
+            + radio.settings.presets.map { ("p\($0.id)", $0.name, $0.frequencyHz, $0.mode, nil) }
         var shown: [Marker] = []
-        for (id, name, hz, mode) in all.sorted(by: { $0.2 < $1.2 }) {
+        for (id, name, hz, mode, decoder) in all.sorted(by: { $0.2 < $1.2 }) {
             let x = frame.fraction(of: Double(hz)) * width
             guard x >= 0, x <= width, x - (shown.last?.x ?? -100) >= 62 else { continue }
-            shown.append(Marker(id: id, name: name, hz: hz, mode: mode, x: x))
+            shown.append(Marker(id: id, name: name, hz: hz, mode: mode, decoder: decoder, x: x))
         }
         return ZStack(alignment: .topLeading) {
             ForEach(shown) { marker in
                 Rectangle().fill(.white.opacity(0.5)).frame(width: 1, height: 8).offset(x: marker.x, y: height - 8)
-                Button { radio.tune(hz: marker.hz, mode: marker.mode) } label: {
+                Button { radio.tune(hz: marker.hz, mode: marker.mode, decoder: marker.decoder) } label: {
                     Text(marker.name)
                         .font(.system(size: 10, weight: .semibold))
                         .lineLimit(1)

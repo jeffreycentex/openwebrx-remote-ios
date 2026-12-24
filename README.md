@@ -13,12 +13,12 @@ virtual audio cables.
 - Connects over `ws://` or `wss://`, reconnects by itself, and saves receivers.
   Magic keys are kept in the Keychain.
 - AM, SAM, LSB, USB, CW, NFM, WFM, stereo FM (BCFM) with RDS, HD Radio with
-  program selection, and whichever digital voice modes the receiver offers.
+  program selection, song art and station logos, and whichever digital voice modes the receiver offers.
 - Switches profile when you tune outside the current one, with a limit on how
   often, so the receiver doesn't ban the client.
 - Waterfall with tap to tune, zoom, bookmarks and a passband marker.
-- Quick Tune presets, a digital voice call log and an APRS packet log, both with
-  CSV export.
+- Quick Tune presets, a digital voice call log and a log of APRS, ACARS, VDL2,
+  Meshtastic and MeshCore (Public and hashtag channels) messages, both with CSV export.
 - Squelch with Auto, noise reduction on the receiver, and bandpass and notch
   filters on the device.
 - WAV and M4A recording. A new file starts when the audio format changes.

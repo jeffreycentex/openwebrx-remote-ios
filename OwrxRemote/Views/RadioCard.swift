@@ -1,60 +1,76 @@
 import OwrxKit
 import SwiftUI
 
-/// Frequency, modes, signal, squelch, recording and volume.
+/// Frequency, step, width, modes, signal, squelch, recording and volume.
 struct RadioCard: View {
     let isCompact: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         VStack(spacing: isCompact ? 8 : 14) {
             FrequencyDisplay(isCompact: isCompact)
-            ModeGrid(isCompact: isCompact)
+            ModePicker(isCompact: isCompact)
             SignalView()
             SquelchControl()
-            if isCompact {
-                HStack(spacing: 12) { RecordControl(isCompact: true).fixedSize(); VolumeSlider(isCompact: true) }
-            } else {
-                RecordControl()
-                VolumeSlider()
-            }
+            audioRow
+        }
+    }
+
+    /// One line, or two at accessibility text sizes, where one can't fit.
+    private var audioRow: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            RecordControl().fixedSize()
+            VolumeSlider()
         }
     }
 }
 
+/// − frequency +, with the tuning step, bandwidth and message decoder underneath.
 struct FrequencyDisplay: View {
     let isCompact: Bool
     @Environment(RadioController.self) private var radio
     @Environment(\.theme) private var theme
     @State private var showsKeypad = false
+    @State private var showsBandwidth = false
     @State private var stepCount = 0
-    @ScaledMetric(relativeTo: .largeTitle) private var digitSize: CGFloat = 40
+    @ScaledMetric private var digitSize: CGFloat
+
+    init(isCompact: Bool) {
+        self.isCompact = isCompact
+        _digitSize = ScaledMetric(wrappedValue: isCompact ? 44 : 48, relativeTo: .largeTitle)
+    }
 
     var body: some View {
-        HStack(spacing: 10) {
-            stepButton("minus", up: false)
-            Button { showsKeypad = true } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
+        VStack(spacing: isCompact ? 5 : 7) {
+            HStack(spacing: 10) {
+                stepButton("minus", up: false)
+                Button { showsKeypad = true } label: {
                     Text(FrequencyText.full(radio.tune.frequencyHz))
-                        .font(.system(size: digitSize, weight: .medium, design: .monospaced))
+                        .font(.system(size: digitSize, weight: .semibold).monospacedDigit())
                         .lineLimit(1)
-                        .minimumScaleFactor(0.5)
+                        .minimumScaleFactor(0.3)
                         .contentTransition(.numericText())
-                    Text("MHz").font(.headline).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Frequency \(FrequencyText.mhz(radio.tune.frequencyHz)) megahertz")
+                .accessibilityHint("Opens a keypad")
+                .popover(isPresented: $showsKeypad) {
+                    FrequencyKeypad { showsKeypad = false }
+                        .themed(theme)
+                        .presentationCompactAdaptation(.popover)
+                }
+                stepButton("plus", up: true)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Frequency \(FrequencyText.mhz(radio.tune.frequencyHz)) megahertz")
-            .accessibilityHint("Opens a keypad")
-            .popover(isPresented: $showsKeypad) {
-                FrequencyKeypad { showsKeypad = false }
-                    .themed(theme)
-                    .presentationCompactAdaptation(.popover)
+            HStack(spacing: 8) {
+                stepMenu
+                if radio.tune.decoder?.isRaw != true { bandwidthButton }
+                if !radio.decoders.isEmpty { decoderMenu }
             }
-            stepButton("plus", up: true)
         }
-        .overlay(alignment: .bottom) { stepMenu.offset(y: isCompact ? 12 : 16) }
-        .padding(.bottom, isCompact ? 14 : 18)
         .sensoryFeedback(.selection, trigger: stepCount)
     }
 
@@ -77,9 +93,40 @@ struct FrequencyDisplay: View {
                 ForEach(TuningStep.allCases) { Text($0.label).tag($0) }
             }
         } label: {
-            Label("Step \(radio.step.label)", systemImage: "ruler").font(.caption.weight(.medium)).lineLimit(1)
+            Text("Step \(radio.step.label)")
         }
+        .menuStyle(.button)
+        .buttonStyle(ChipStyle())
         .accessibilityLabel("Tuning step \(radio.step.label)")
+    }
+
+    private var bandwidthButton: some View {
+        let text = BandwidthView.text(radio.tune.passband.width)
+        return Button { showsBandwidth = true } label: {
+            Text("Width \(text)").monospacedDigit()
+        }
+        .buttonStyle(ChipStyle())
+        .disabled(radio.tune.mode.bandwidthRange == nil)
+        .accessibilityLabel("Bandwidth \(text)")
+        .popover(isPresented: $showsBandwidth) {
+            BandwidthView().themed(theme).presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private var decoderMenu: some View {
+        let current = radio.tune.decoder
+        return Menu {
+            Picker("Decode", selection: Binding(get: { current }, set: { new in radio.update { $0.setDecoder(new) } })) {
+                Text("Off").tag(PacketDecoder?.none)
+                ForEach(PacketDecoder.allCases.filter(radio.decoders.contains)) { Text($0.label).tag(Optional($0)) }
+            }
+        } label: {
+            Text(current?.label ?? "Decode")
+        }
+        .menuStyle(.button)
+        .buttonStyle(ChipStyle(isOn: current != nil))
+        .accessibilityLabel("Decoder \(current?.label ?? "off")")
+        .accessibilityHint("Decodes messages on this frequency")
     }
 }
 
@@ -106,7 +153,7 @@ private struct FrequencyKeypad: View {
                     key(".").disabled(text.contains("."))
                     key("0")
                     Button { text = String(text.dropLast()) } label: { Image(systemName: "delete.left") }
-                        .buttonStyle(ChipStyle(minHeight: 42))
+                        .buttonStyle(TileStyle(minHeight: 42))
                         .disabled(text.isEmpty)
                         .accessibilityLabel("Delete")
                 }
@@ -119,7 +166,7 @@ private struct FrequencyKeypad: View {
     }
 
     private func key(_ character: String) -> some View {
-        Button(character) { if text.count < 11 { text += character } }.buttonStyle(ChipStyle(minHeight: 42))
+        Button(character) { if text.count < 11 { text += character } }.buttonStyle(TileStyle(minHeight: 42))
     }
 
     private func enter(_ unit: String) -> some View {
@@ -128,88 +175,107 @@ private struct FrequencyKeypad: View {
             radio.tune(hz: hz)
             dismiss()
         }
-        .buttonStyle(ChipStyle(isOn: true, minHeight: 42))
+        .buttonStyle(TileStyle(isOn: true, minHeight: 42))
         .disabled(parsed(unit) == nil)
     }
 }
 
-/// Every mode the receiver offers, the bandwidth, and mode-specific choices.
-struct ModeGrid: View {
+/// Segmented pickers for every mode the receiver offers, then the choices a
+/// digital mode adds. The single column is too narrow for all the analog modes
+/// in one row, so FM and HD Radio get their own.
+struct ModePicker: View {
     let isCompact: Bool
     @Environment(RadioController.self) private var radio
-    @State private var showsBandwidth = false
 
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 5), count: isCompact ? 9 : 5)
+    private static let fmModes: Set<OwrxMode> = [.nfm, .wfm, .bcfm, .hdr]
+
+    private var rows: [(title: String, modes: [OwrxMode])] {
+        let analog = radio.analogModes
+        let analogRows = isCompact ? [("Mode", analog)] : [
+            ("AM, sideband and CW modes", analog.filter { !Self.fmModes.contains($0) }),
+            ("FM modes", analog.filter(Self.fmModes.contains)),
+        ]
+        return (analogRows + [("Digital voice modes", radio.voiceModes)]).filter { !$0.1.isEmpty }
     }
 
     var body: some View {
-        VStack(spacing: 5) {
-            LazyVGrid(columns: columns, spacing: 5) {
-                ForEach(radio.analogModes, content: chip)
-                if !isCompact { digitalRow }
+        VStack(spacing: 6) {
+            ForEach(rows, id: \.title) { row in
+                // No segment is selected when the mode is in another row, or
+                // a decoder works without one.
+                Picker(row.title, selection: Binding<OwrxMode?>(
+                    get: { radio.tune.decoder?.isRaw != true && row.modes.contains(radio.tune.mode) ? radio.tune.mode : nil },
+                    set: { if let mode = $0 { radio.setMode(mode) } }
+                )) {
+                    ForEach(row.modes) { mode in
+                        Text(mode == .hdr ? "HD" : mode.label)
+                            .accessibilityLabel(mode == .hdr ? "HD Radio" : mode == .bcfm ? "Stereo broadcast FM" : mode.label)
+                            .tag(Optional(mode))
+                    }
+                }
             }
-            if isCompact { HStack(spacing: 5) { digitalRow } }
             if radio.tune.mode == .dmr { dmrSlots }
             if radio.tune.mode == .hdr { hdStatus }
         }
-        .font(.footnote.weight(.semibold))
-    }
-
-    @ViewBuilder
-    private var digitalRow: some View {
-        ForEach(radio.voiceModes, content: chip)
-        if radio.hasPacketDecoder {
-            Button("APRS") { radio.togglePacket() }
-                .buttonStyle(ChipStyle(isOn: radio.tune.packet))
-                .accessibilityHint("Decodes packets on this frequency")
-        }
-        Button { showsBandwidth = true } label: {
-            Text(Self.bandwidth(radio.tune.passband.width))
-        }
-        .buttonStyle(ChipStyle())
-        .disabled(radio.tune.mode.bandwidthRange == nil)
-        .accessibilityLabel("Bandwidth \(Self.bandwidth(radio.tune.passband.width))")
-        .popover(isPresented: $showsBandwidth) {
-            BandwidthView().presentationCompactAdaptation(.popover)
-        }
-    }
-
-    private func chip(_ mode: OwrxMode) -> some View {
-        Button(Self.label(mode)) { radio.setMode(mode) }
-            .buttonStyle(ChipStyle(isOn: radio.tune.mode == mode))
-            .accessibilityAddTraits(radio.tune.mode == mode ? .isSelected : [])
-            .accessibilityLabel(mode == .hdr ? "HD Radio" : mode == .bcfm ? "Stereo broadcast FM" : mode.label)
-    }
-
-    private static func label(_ mode: OwrxMode) -> String { mode == .hdr ? "HD" : mode.label }
-
-    static func bandwidth(_ hz: Int) -> String {
-        hz < 1000 ? "\(hz) Hz" : "\((Double(hz) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz"
+        .pickerStyle(.segmented)
     }
 
     private var dmrSlots: some View {
-        HStack(spacing: 5) {
-            ForEach([(3, "TS1 + TS2"), (1, "TS1"), (2, "TS2")], id: \.0) { value, label in
-                Button(label) { radio.update { $0.dmrFilter = value } }
-                    .buttonStyle(ChipStyle(isOn: radio.tune.dmrFilter == value))
-            }
+        Picker("DMR time slot", selection: Binding(
+            get: { radio.tune.dmrFilter }, set: { value in radio.update { $0.dmrFilter = value } }
+        )) {
+            Text("TS1 + TS2").tag(3)
+            Text("TS1").tag(1)
+            Text("TS2").tag(2)
         }
     }
 
     /// Programs once the station has listed them; until then, HD1 only.
+    @ViewBuilder
     private var hdStatus: some View {
         let latest = radio.digital.latest.flatMap { $0.kind == "HDR" ? $0 : nil }
         let programs = latest?.programs ?? []
-        return HStack(spacing: 5) {
-            if programs.count > 1 {
-                ForEach(programs) { program in
-                    Button(program.label) { radio.update { $0.hdProgram = program.id } }
-                        .buttonStyle(ChipStyle(isOn: radio.tune.hdProgram == program.id))
-                }
-            } else {
-                HDSyncLabel().frame(maxWidth: .infinity, minHeight: 24)
+        if programs.count > 1 {
+            Picker("HD Radio program", selection: Binding(
+                get: { radio.tune.hdProgram }, set: { value in radio.update { $0.hdProgram = value } }
+            )) {
+                ForEach(programs) { Text($0.label).tag($0.id) }
             }
+        }
+        if let latest, latest.active, radio.isReceivingAudio {
+            HStack(spacing: 10) {
+                HDArtwork(size: 44)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(latest.alias.isEmpty ? latest.source : latest.alias).font(.subheadline.weight(.semibold))
+                    Text(latest.target.isEmpty ? "HD\(radio.tune.hdProgram + 1) synced" : latest.target)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            HDSyncLabel().frame(maxWidth: .infinity, minHeight: 24)
+        }
+    }
+}
+
+/// The song's art or the station's logo; nothing until one arrives, which can
+/// take a minute.
+struct HDArtwork: View {
+    let size: CGFloat
+    @Environment(RadioController.self) private var radio
+    var body: some View {
+        if let image = radio.hdArtwork {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                // Logos are often made for a white background.
+                .background(.white)
+                .clipShape(RoundedRectangle(cornerRadius: size / 8, style: .continuous))
+                .accessibilityHidden(true)
         }
     }
 }
@@ -241,10 +307,15 @@ struct HDSyncLabel: View {
 
 private struct BandwidthView: View {
     @Environment(RadioController.self) private var radio
+
+    static func text(_ hz: Int) -> String {
+        hz < 1000 ? "\(hz) Hz" : "\((Double(hz) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz"
+    }
+
     var body: some View {
         let mode = radio.tune.mode
         VStack(alignment: .leading, spacing: 10) {
-            LabeledContent("Bandwidth", value: ModeGrid.bandwidth(radio.tune.passband.width)).font(.headline)
+            LabeledContent("Bandwidth", value: Self.text(radio.tune.passband.width)).font(.headline)
             if let (range, step) = mode.bandwidthRange {
                 Slider(value: Binding(
                     get: { min(max(Double(radio.tune.passband.width), Double(range.lowerBound)), Double(range.upperBound)) },
@@ -266,7 +337,7 @@ struct SignalView: View {
     var body: some View {
         let fraction = Signal.fraction(radio.signalDB)
         let squelch = radio.tune.squelch
-        let hasSquelch = squelch > TuneState.squelchOff && radio.tune.mode.hasSquelch
+        let hasSquelch = squelch > TuneState.squelchOff && radio.tune.hasSquelch
         let isOpen = !hasSquelch || (radio.signalDB ?? -200) >= Double(squelch)
         VStack(spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
@@ -317,7 +388,7 @@ struct SquelchControl: View {
                 .disabled(radio.signalDB == nil)
                 .accessibilityHint("Sets the squelch just above the current signal")
         }
-        .disabled(!radio.tune.mode.hasSquelch)
-        .opacity(radio.tune.mode.hasSquelch ? 1 : 0.45)
+        .disabled(!radio.tune.hasSquelch)
+        .opacity(radio.tune.hasSquelch ? 1 : 0.45)
     }
 }

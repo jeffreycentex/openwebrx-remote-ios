@@ -109,7 +109,7 @@ private func error(_ a: [Int], _ b: [Int]) -> Double {
         #expect(message(#"{"type":"smeter","value":0}"#) == .sMeter(dB: -150))
         if case .sMeter(let dB)? = message(#"{"type":"smeter","value":1e-6}"#) { #expect(abs(dB + 60) < 0.001) } else { Issue.record("smeter") }
         #expect(message("not json") == nil)
-        #expect(message(#"{"type":"modes","value":[{"modulation":"usb"},{"modulation":"packet"},{"modulation":"ft8"}]}"#) == .modes([.usb], hasPacket: true))
+        #expect(message(#"{"type":"modes","value":[{"modulation":"usb"},{"modulation":"packet"},{"modulation":"acars"},{"modulation":"ft8"}]}"#) == .modes([.usb], decoders: [.aprs, .acars]))
     }
 
     @Test func metadata() {
@@ -139,14 +139,116 @@ private func error(_ a: [Int], _ b: [Int]) -> Double {
         #expect(p.date == Date(timeIntervalSince1970: 1_700_000_000))
     }
 
+    /// Real messages, shortened.
+    @Test func aircraftMessages() throws {
+        guard case .packet(let p)? = message(#"{"type":"secondary_demod","value":{"mode":"VDL2","timestamp":1798138159292,"icao":"A5CC12","aircraft":"N47281","type":"General Message","flight":"UA1798","message":"POSN30525\r\nW097554","lat":30.875,"lon":-97.92,"altitude":27000,"freq":136650000}}"#) else {
+            Issue.record("not a packet"); return
+        }
+        #expect(p.source == "N47281" && p.flight == "UA1798" && p.kind == "General Message")
+        #expect(p.comment == "POSN30525\nW097554")
+        #expect(p.frequencyHz == 136_650_000 && p.latitude == 30.875)
+        #expect(CSV.packets([p]).contains(",UA1798,General Message"))
+        #expect(message(#"{"type":"secondary_demod","value":{"mode":"ACARS","type":"Acknowledgement","aircraft":"N436UA","flight":"UA2135","freq":130025000}}"#) == nil)
+        #expect(message(#"{"type":"bookmarks","value":[{"name":"A","frequency":131550000,"modulation":"acars"}]}"#)
+            == .bookmarks([Bookmark(name: "A", frequencyHz: 131_550_000, mode: nil, decoder: .acars)]))
+    }
+
+    @Test func meshtastic() {
+        func packet(_ fields: String) -> PacketMessage? {
+            guard case .packet(let p)? = message(#"{"type":"secondary_demod","value":{"mode":"Meshtastic","freq":906875000,"comment":"40 bytes, hop 1/3","src":305419896,\#(fields)}}"#) else { return nil }
+            return p
+        }
+        let text = packet(#""dst":4294967295,"type":"TEXT_MESSAGE_APP","port":1,"message":"hello","longName":"Base","nickName":"BS","lat":29.5,"lon":-98.1"#)
+        #expect(text?.source == "Base" && text?.destination == "" && text?.kind == "Text message")
+        #expect(text?.comment == "hello" && text?.path == "40 bytes, hop 1/3" && text?.latitude == 29.5)
+        let secret = packet(#""dst":1"#)
+        #expect(secret?.source == "!12345678" && secret?.destination == "!00000001" && secret?.kind == "Encrypted")
+        #expect(packet(#""dst":1,"type":"TELEMETRY_APP","battery":4.1,"weather":{"temperature":21}"#)?.comment == "Battery 4.10 V | WX: 21.0°C")
+    }
+
+    @Test func meshCore() {
+        func packet(_ payload: String, crc: Int = 1) -> PacketMessage? {
+            guard case .packet(let p)? = message(#"{"type":"secondary_demod","value":{"mode":"LORA","freq":910525000,"crc":\#(crc),"payload":"\#(payload)"}}"#) else { return nil }
+            return p
+        }
+        let chat = "FUIBAgMEEayFnThvAh6MIVcAK2rDt2HAjFvk4nYcYrJGT9nd9CLNP9M="
+        let p = packet(chat)
+        #expect(p?.source == "Alice" && p?.comment == "hello mesh" && p?.destination == "Public" && p?.path == "2 hops")
+        #expect(packet(chat, crc: 0) == nil)
+        let node = packet("EQEJAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJJgIsIB4Bwn+khpbGx0b3A=")
+        #expect(node?.source == "Hilltop" && node?.kind == "Repeater" && node?.path == "1 hop")
+        #expect(node?.latitude == 29.5 && node?.longitude == -98.1)
+        if let p, let again = packet(chat), let node { #expect(again.isRepeat(of: p) && !node.isRepeat(of: p)) }
+        // Cut short anywhere, or changed: no crash, and no message with a wrong MAC.
+        var bytes = Data(base64Encoded: chat) ?? Data()
+        for n in 0..<bytes.count { #expect(packet(bytes.prefix(n).base64EncodedString()) == nil) }
+        bytes[bytes.count - 1] ^= 1
+        #expect(packet(bytes.base64EncodedString()) == nil)
+    }
+
+    @Test func meshCoreHashtags() {
+        let text = #"{"type":"secondary_demod","value":{"mode":"LORA","crc":1,"payload":"FQDZY4XwhMY17HYx83umLoDu1/sV"}}"#
+        #expect(ServerMessage.parse(text) == nil)
+        #expect(ServerMessage.parse(text, meshChannels: ["#Test", "#bot"].compactMap(MeshChannel.init(hashtag:))) == nil)
+        guard case .packet(let p)? = ServerMessage.parse(text, meshChannels: ["#bot", "test"].compactMap(MeshChannel.init(hashtag:))) else {
+            Issue.record("not read"); return
+        }
+        #expect(p.source == "Bob" && p.comment == "hi" && p.destination == "#test")
+        #expect(MeshChannel(hashtag: "#") == nil)
+    }
+
+    @Test func decodersSetTheirMode() throws {
+        var tune = TuneState(frequencyHz: 131_550_000, mode: .usb, squelch: -80)
+        tune.setDecoder(.acars)
+        #expect(tune.mode == .am && tune.passband.width == 12_000 && !tune.hasSquelch)
+        tune.setDecoder(.vdl2)
+        #expect(tune.mode == .nfm && tune.passband.width == 25_000)
+        tune.setDecoder(nil)
+        #expect(tune.mode == .nfm && tune.passband == OwrxMode.nfm.defaultPassband && tune.hasSquelch)
+        tune.setDecoder(.acars)
+        tune.setMode(.usb)
+        #expect(tune.decoder == nil && tune.passband == OwrxMode.usb.defaultPassband)
+        // Settings saved before decoders had a "packet" flag instead.
+        let old = #"{"frequencyHz":1,"mode":"am","passband":{"low":-1,"high":1},"squelch":-150,"dmrFilter":3,"hdProgram":0,"packet":true}"#
+        #expect(try JSONDecoder().decode(TuneState.self, from: Data(old.utf8)).decoder == nil)
+    }
+
     @Test func csvDisarmsFormulas() {
         #expect(CSV.field("=HYPERLINK(\"x\")") == "\"'=HYPERLINK(\"\"x\"\")\"")
         #expect(CSV.field("-98.1") == "-98.1")
         #expect(CSV.field("a,b") == "\"a,b\"")
     }
 
+    @Test func hdImages() {
+        let text = #"{"type":"metadata","value":{"mode":"HDR","frequency":100300000,"program":0,"image":30925,"file":"SLKCYY$$010001.jpg","data":"/9j/"}}"#
+        let data = Data([0xff, 0xd8, 0xff])
+        let logo = HDImage(frequencyHz: 100_300_000, program: 0, isLogo: true, data: data)
+        #expect(ServerMessage.parse(text) == .hdImage(logo))
+
+        let art = HDImage(frequencyHz: 100_300_000, program: 0, isLogo: false, data: data)
+        func song(_ title: String) -> DigitalMetadata { DigitalMetadata(kind: "HDR", active: true, alias: title) }
+        let start = Date()
+        var tracker = DigitalTracker()
+        tracker.update(logo)
+        tracker.update(song("A"), frequencyHz: 0, date: start)
+        #expect(tracker.image == logo)
+        tracker.update(art, date: start + 100)
+        tracker.update(song("B"), frequencyHz: 0, date: start + 105) // art came just ahead of its title
+        #expect(tracker.image == art)
+        let next = HDImage(frequencyHz: 100_300_000, program: 0, isLogo: false, data: Data([1]))
+        tracker.update(next, date: start + 200)
+        #expect(tracker.image == art)
+        tracker.update(song("C"), frequencyHz: 0, date: start + 300)
+        #expect(tracker.image == next)
+        tracker.update(song("D"), frequencyHz: 0, date: start + 500)
+        #expect(tracker.image == logo)
+        tracker.clearLive()
+        #expect(tracker.image == nil)
+    }
+
     @Test func presets() {
-        #expect(PresetFile.defaults.count == 29)
+        #expect(PresetFile.defaults.count == 22)
+        #expect(!PresetFile.defaults.contains { $0.frequencyHz > 467_000_000 })
         let parsed = PresetFile.parse(PresetFile.format(PresetFile.defaults))
         #expect(parsed.warnings.isEmpty)
         #expect(parsed.presets.map(\.frequencyHz) == PresetFile.defaults.map(\.frequencyHz))
@@ -189,6 +291,48 @@ private func error(_ a: [Int], _ b: [Int]) -> Double {
         var c = ServerConfig()
         c.sdrID = "s"; c.profileID = id; c.centerHz = center; c.sampleRate = rate; c.startHz = start; c.startMode = mode; c.startModeName = mode?.rawValue
         return c
+    }
+
+    @Test func rawDecodersSendNoPassband() {
+        var e = TuningEngine(tune: TuneState(frequencyHz: 906_875_000, mode: .nfm))
+        e.connectionOpened()
+        _ = e.received(config: Self.config("mesh", center: 908_700_000, mode: .nfm), rate: 12_000, hdRate: 48_000, now: 0)
+        var tune = e.tune
+        tune.frequencyHz = 906_875_000
+        tune.setDecoder(.meshtastic)
+        let on = Self.sends(e.setTune(tune, now: 1)).joined()
+        #expect(on.contains(#""mod":"empty""#) && on.contains(#""low_cut":null"#) && on.contains(#""secondary_mod":"meshtastic""#))
+        tune.setDecoder(nil)
+        let off = Self.sends(e.setTune(tune, now: 2)).joined()
+        #expect(off.contains(#""mod":"nfm""#) && off.contains(#""low_cut":-4000"#) && off.contains(#""secondary_mod":false"#))
+    }
+
+    @Test func decodersAvoidBandEdges() {
+        var e = TuningEngine(tune: TuneState(frequencyHz: 134_000_000, mode: .am))
+        e.connectionOpened()
+        e.received(profiles: [Profile(id: "s|low", name: "Airband 128-133 ACARS"), Profile(id: "s|high", name: "Airband 132-137")])
+        _ = e.received(config: Self.config("high", center: 134_312_500, mode: .am), rate: 12_000, hdRate: 48_000, now: 0)
+        // Listening there is fine; decoding moves to the profile that has it well inside.
+        var tune = e.tune
+        tune.frequencyHz = 131_550_000
+        #expect(Self.sends(e.setTune(tune, now: 20)).allSatisfy { !$0.contains("selectprofile") })
+        tune.setDecoder(.acars)
+        #expect(Self.sends(e.setTune(tune, now: 40)).first?.contains("s|low") == true)
+        let out = Self.sends(e.received(config: Self.config("low", center: 130_912_500, mode: .am), rate: 12_000, hdRate: 48_000, now: 41))
+        #expect(out.joined().contains(#""secondary_mod":"acars""#))
+        #expect(e.tune.frequencyHz == 131_550_000 && !e.needsTick)
+    }
+
+    @Test func decoderIsSentAndCleared() {
+        var e = TuningEngine(tune: TuneState(frequencyHz: 131_550_000, mode: .am, squelch: -80))
+        e.connectionOpened()
+        _ = e.received(config: Self.config("air", center: 130_912_500, mode: .am), rate: 12_000, hdRate: 48_000, now: 0)
+        var tune = e.tune
+        tune.setDecoder(.acars)
+        let on = Self.sends(e.setTune(tune, now: 1)).joined()
+        #expect(on.contains(#""secondary_mod":"acars""#) && on.contains(#""squelch_level":-150"#) && on.contains(#""high_cut":6000"#))
+        tune.setDecoder(nil)
+        #expect(Self.sends(e.setTune(tune, now: 2)).joined().contains(#""secondary_mod":false"#))
     }
 
     static func engine(at hz: Int, _ mode: OwrxMode = .wfm) -> (TuningEngine, [TuningEngine.Output]) {

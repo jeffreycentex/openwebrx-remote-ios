@@ -13,16 +13,39 @@ public struct DigitalTracker: Sendable {
     public private(set) var latest: DigitalMetadata?
     public private(set) var slots: [Int: DigitalMetadata] = [:]
     public private(set) var log: [DigitalLogEntry] = []
+    private var logo: HDImage?
+    private var art: HDImage?
+    private var nextArt: HDImage?
+    private var artDate = Date.distantPast
+    /// The song's art, or else the station's logo.
+    public var image: HDImage? { art ?? logo }
     private var lastKey: [String: String] = [:]
 
     public init() {}
 
-    public mutating func clearLive() { latest = nil; slots = [:]; lastKey = [:] }
+    public mutating func clearLive() { latest = nil; slots = [:]; lastKey = [:]; logo = nil; art = nil; nextArt = nil }
     public mutating func clearLog() { log = []; lastKey = [:] }
+
+    public mutating func update(_ image: HDImage, date: Date = Date()) {
+        if image.isLogo {
+            logo = image
+        } else if let art, art != image {
+            // Stations seem to send the next song's art during this one.
+            nextArt = image
+        } else {
+            art = image
+            artDate = date
+        }
+    }
 
     public mutating func update(_ meta: DigitalMetadata, frequencyHz: Int, date: Date = Date()) {
         var meta = meta
         if meta.kind == "HDR", meta.programs.isEmpty, let old = latest, old.kind == "HDR" { meta.programs = old.programs }
+        // Art belongs to one song, but may arrive just ahead of the new title.
+        if let old = latest, old.kind == "HDR", old.alias != meta.alias || old.target != meta.target {
+            if nextArt != nil || date.timeIntervalSince(artDate) > 15 { art = nextArt }
+            nextArt = nil
+        }
         latest = meta
         guard meta.kind != "HDR", meta.kind != "RDS" else { return }
         if meta.kind == "DMR", let slot = meta.slot { slots[slot] = meta }
@@ -59,9 +82,9 @@ public enum CSV {
     }
 
     public static func packets(_ log: [PacketMessage]) -> String {
-        rows([["timestamp_utc", "freq_hz", "mode", "source", "destination", "path", "lat", "lon", "comment"]] + log.map { p in
+        rows([["timestamp_utc", "freq_hz", "mode", "source", "destination", "path", "lat", "lon", "comment", "flight", "type"]] + log.map { p in
             [p.date.ISO8601Format(), "\(p.frequencyHz)", p.mode, p.source, p.destination, p.path,
-             p.latitude.map { "\($0)" } ?? "", p.longitude.map { "\($0)" } ?? "", p.comment]
+             p.latitude.map { "\($0)" } ?? "", p.longitude.map { "\($0)" } ?? "", p.comment, p.flight, p.kind]
         })
     }
 }

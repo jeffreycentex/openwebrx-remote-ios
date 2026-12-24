@@ -106,7 +106,12 @@ public struct TuningEngine: Sendable {
             requested = true
             return []
         }
-        if span.contains(new.frequencyHz) {
+        let isNewChannel = new.decoder != nil && (new.decoder != old.decoder || new.frequencyHz != old.frequencyHz)
+        if isNewChannel, !span.containsWell(new.frequencyHz), let id = profile(coveringWell: new.frequencyHz) {
+            tried = [settledID ?? ""]
+            pending = (id, .tuning)
+            warnedDelay = false
+        } else if span.contains(new.frequencyHz) {
             if pending?.reason == .tuning { pending = nil }
         } else if let id = profile(covering: new.frequencyHz, excluding: [settledID ?? ""]) {
             tried = [settledID ?? ""]
@@ -234,7 +239,7 @@ public struct TuningEngine: Sendable {
         }
         if tune != before {
             out.append(.tuned(tune))
-            if let name = config.startModeName, config.startMode == nil {
+            if let name = config.startModeName, config.startMode == nil, tune.decoder == nil {
                 out.append(.notice("This profile uses \(name.uppercased()), which this app can't decode. Playing it as \(tune.mode.label)."))
             }
         }
@@ -245,8 +250,8 @@ public struct TuningEngine: Sendable {
         guard let span = config.span else { return }
         let start = config.startHz ?? (span.low + span.high) / 2
         tune.frequencyHz = span.contains(start) ? start : (span.low + span.high) / 2
+        tune.setDecoder(config.startModeName.flatMap(PacketDecoder.init(rawValue:)))
         if let mode = config.startMode { tune.setMode(mode) }
-        tune.packet = false
     }
 
     /// The narrowest profile covering `hz`: real spans first, then the ones
@@ -261,6 +266,13 @@ public struct TuningEngine: Sendable {
         let slack = 1_000_000
         return guesses.filter { $0.1.width > slack && Span(low: $0.1.low - slack, high: $0.1.high + slack).contains(hz) }
             .min { distance($0.1, hz) < distance($1.1, hz) }?.0
+    }
+
+    /// The narrowest other profile with `hz` away from its edges, for decoders,
+    /// which need a clean signal.
+    private func profile(coveringWell hz: Int) -> String? {
+        profiles.filter { $0.id != settledID }.compactMap { p in (spans[p.id] ?? p.estimatedSpan).map { (p.id, $0) } }
+            .filter { $0.1.containsWell(hz) }.min { $0.1.width < $1.1.width }?.0
     }
 
     private func distance(_ span: Span, _ hz: Int) -> Int { max(span.low - hz, hz - span.high, 0) }
@@ -294,9 +306,14 @@ public struct TuningEngine: Sendable {
                 "mod": .string(tune.mode.rawValue),
                 "low_cut": .int(tune.passband.low),
                 "high_cut": .int(tune.passband.high),
-                "squelch_level": .int(tune.mode.hasSquelch ? tune.squelch : TuneState.squelchOff),
-                "secondary_mod": tune.packet ? .string("packet") : .bool(false),
+                "squelch_level": .int(tune.hasSquelch ? tune.squelch : TuneState.squelchOff),
+                "secondary_mod": tune.decoder.map { .string($0.rawValue) } ?? .bool(false),
             ]
+            if tune.decoder?.isRaw == true {
+                params["mod"] = .string("empty")
+                params["low_cut"] = .null
+                params["high_cut"] = .null
+            }
             if tune.mode == .dmr { params["dmr_filter"] = .int(tune.dmrFilter) }
             if tune.mode == .hdr { params["audio_service_id"] = .int(tune.hdProgram) }
             let modeChanged = sent["mod"] != params["mod"]

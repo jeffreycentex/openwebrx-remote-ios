@@ -30,6 +30,8 @@ struct AppSettings: Codable, Equatable {
     var recordingFormat = RecordingFormat.wav
     var volume = 1.0
     var themeID = Theme.system.id
+    /// MeshCore "#name" channels to read, besides Public.
+    var meshChannels = MeshChannel.defaultHashtags
     /// Profile spans learned per server, so presets can switch profiles.
     var spans: [String: [String: Span]] = [:]
 
@@ -44,7 +46,7 @@ struct AppSettings: Codable, Equatable {
         read(.address, &address); read(.serverName, &serverName); read(.servers, &servers)
         read(.tune, &tune); read(.step, &step); read(.presets, &presets); read(.dsp, &dsp)
         read(.waterfall, &waterfall); read(.recordingFormat, &recordingFormat); read(.volume, &volume)
-        read(.themeID, &themeID); read(.spans, &spans)
+        read(.themeID, &themeID); read(.spans, &spans); read(.meshChannels, &meshChannels)
         volume = min(max(volume, 0), 1)
     }
 

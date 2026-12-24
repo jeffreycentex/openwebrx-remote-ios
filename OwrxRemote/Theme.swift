@@ -75,8 +75,31 @@ private struct CardModifier: ViewModifier {
     }
 }
 
-/// A compact selectable button: modes, presets, toggles.
+/// A compact button or on/off control: step, width, APRS, record. `onColor`
+/// replaces the theme accent when the color has a meaning (recording); it keeps
+/// white text.
 struct ChipStyle: ButtonStyle {
+    var isOn = false
+    var onColor: Color?
+    @Environment(\.theme) private var theme
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(isOn ? .semibold : .regular))
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .foregroundStyle(isOn ? (onColor == nil ? theme.accentText : .white) : theme.text)
+            .background(isOn ? (onColor ?? theme.accent) : theme.control, in: Capsule())
+            .contentShape(Capsule())
+            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+    }
+}
+
+/// A button that fills its space: presets and keypad keys.
+struct TileStyle: ButtonStyle {
     var isOn = false
     var minHeight: CGFloat = 30
     @Environment(\.theme) private var theme

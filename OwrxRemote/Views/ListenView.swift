@@ -23,6 +23,7 @@ struct ListenView: View {
     @State private var editingPreset: Preset?
     @State private var tab = ControlTab.presets
     @State private var paneHeight: CGFloat = 0
+    @State private var isPortrait = false
     @State private var radioCardHeight: CGFloat = 300
 
     private var isSplit: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }
@@ -71,7 +72,8 @@ struct ListenView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneHeight = $0 }
-            .splitArrangementLayoutRatio(0.55)
+            // Stacked panes: the controls need less than half the height.
+            .splitArrangementLayoutRatio(isPortrait ? 0.68 : 0.55)
         } secondary: {
             VStack(spacing: 8) {
                 ControlTabPicker(tab: $tab)
@@ -84,6 +86,7 @@ struct ListenView: View {
             .padding(.vertical, 6)
         }
         .arrangementViewStyle(.split)
+        .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { isPortrait = $0 }
     }
 
     private var column: some View {

@@ -36,6 +36,7 @@ public actor OwrxSession {
     private let waterfallSink: AsyncStream<FFTLine>.Continuation
 
     private let server: OwrxServer
+    private var meshChannels: [MeshChannel] = []
     private let configuration: Configuration
     private var engine: TuningEngine
     private var socket: URLSessionWebSocketTask?
@@ -85,6 +86,8 @@ public actor OwrxSession {
         apply(engine.setNoiseReduction(enabled: enabled, threshold: threshold, now: Self.now))
     }
     /// Skips decoding waterfall lines while nothing shows them.
+    public func setMeshChannels(_ hashtags: [String]) { meshChannels = hashtags.compactMap(MeshChannel.init(hashtag:)) }
+
     public func setWantsWaterfall(_ wanted: Bool) { wantsWaterfall = wanted }
 
     // MARK: Connection loop
@@ -165,7 +168,7 @@ public actor OwrxSession {
                 guard greeted else { throw End.badHandshake }
                 handle(binary: data)
             case .string(let text):
-                let parsed = ServerMessage.parse(text)
+                let parsed = ServerMessage.parse(text, meshChannels: meshChannels)
                 if !greeted {
                     if case .backoff(let reason)? = parsed { throw Self.end(for: reason) }
                     guard case .handshake? = parsed else { throw End.badHandshake }
@@ -230,7 +233,7 @@ public actor OwrxSession {
             engine.received(profiles: profiles)
             eventSink.yield(.server(message))
         case .packet(var packet):
-            packet.frequencyHz = engine.tune.frequencyHz
+            if packet.frequencyHz == 0 { packet.frequencyHz = engine.tune.frequencyHz }
             eventSink.yield(.server(.packet(packet)))
         case .log(let text):
             eventSink.yield(.server(message))

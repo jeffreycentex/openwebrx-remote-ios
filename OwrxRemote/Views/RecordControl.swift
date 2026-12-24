@@ -1,49 +1,41 @@
 import OwrxKit
 import SwiftUI
 
-/// Record / Stop with the elapsed time, and the format menu.
+/// Record, showing the elapsed time while recording, and the format menu.
 struct RecordControl: View {
-    var isCompact = false
-
     @Environment(RadioController.self) private var radio
+    @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button {
-                radio.toggleRecording()
-            } label: {
-                Label(radio.isRecording ? "Stop" : "Record",
-                      systemImage: radio.isRecording ? "stop.circle.fill" : "record.circle")
-            }
-            .foregroundStyle(.white)
-            .buttonStyle(.borderedProminent)
-            .controlSize(isCompact ? .small : .regular)
-            .tint(radio.isRecording ? Color.red : Color.accentColor)
-            .disabled(!radio.isRecording && !radio.canRecord)
-
-            if radio.isRecording {
-                // recordedSeconds isn't observed; refresh twice a second.
-                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    Text(Self.elapsed(radio.recordedSeconds))
-                        .font(.headline.monospacedDigit())
-                        .foregroundStyle(.red)
-                }
-                .accessibilityLabel("Recording time")
-            }
-
-            if !isCompact { Spacer(minLength: 8) }
-
-            Menu {
-                Picker("Recording format", selection: formatBinding) {
-                    ForEach(RecordingFormat.allCases) { format in
-                        Text(format.label).tag(format)
+        HStack(spacing: 8) {
+            // recordedSeconds isn't observed; refresh twice a second.
+            TimelineView(.animation(minimumInterval: 0.5, paused: !radio.isRecording)) { _ in
+                let elapsed = Self.elapsed(radio.recordedSeconds)
+                Button { radio.toggleRecording() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: radio.isRecording ? "stop.fill" : "record.circle")
+                            .foregroundStyle(radio.isRecording ? .white : .red)
+                        Text(radio.isRecording ? elapsed : "Record").monospacedDigit()
                     }
                 }
+                .buttonStyle(ChipStyle(isOn: radio.isRecording, onColor: .red))
+                .disabled(!radio.isRecording && !radio.canRecord)
+                .accessibilityLabel(radio.isRecording ? "Stop recording" : "Record")
+                .accessibilityValue(radio.isRecording ? elapsed : "")
+            }
+            Menu {
+                Picker("Recording format", selection: formatBinding) {
+                    ForEach(RecordingFormat.allCases) { Text($0.label).tag($0) }
+                }
             } label: {
-                Label(radio.recordingFormat.fileExtension.uppercased(), systemImage: "waveform")
-                    .font(.caption)
+                Text(radio.recordingFormat.fileExtension.uppercased())
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(theme.accent)
+                    .frame(minWidth: 32, minHeight: 32)
+                    .contentShape(Rectangle())
             }
             .disabled(radio.isRecording)
+            .opacity(radio.isRecording ? 0.5 : 1)
             .accessibilityLabel("Recording format, \(radio.recordingFormat.label)")
         }
     }

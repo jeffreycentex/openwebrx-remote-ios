@@ -69,6 +69,49 @@ public enum OwrxMode: String, Codable, Sendable, CaseIterable, Identifiable {
     }
 }
 
+/// Message decoders that run on the receiver, on top of a mode. Raw values are
+/// OpenWebRX+ modulation IDs.
+public enum PacketDecoder: String, Codable, Sendable, CaseIterable, Identifiable {
+    case aprs = "packet", acars, vdl2, meshtastic, meshcore
+
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .aprs: "APRS"
+        case .acars, .vdl2: rawValue.uppercased()
+        case .meshtastic: "Meshtastic"
+        case .meshcore: "MeshCore"
+        }
+    }
+    /// Works on the raw signal: the server uses its "empty" mode, without audio or a passband.
+    public var isRaw: Bool { self == .meshtastic || self == .meshcore }
+    public var mode: OwrxMode { self == .acars ? .am : .nfm }
+
+    /// What the decoder needs, from OpenWebRX+ `owrx/modes.py`; nil keeps the mode's own.
+    var passband: Passband? {
+        switch self {
+        case .aprs: nil
+        case .acars: Passband(low: -6000, high: 6000)
+        case .vdl2: Passband(low: -12_500, high: 12_500)
+        // Only to show the channel's width; these aren't sent.
+        case .meshtastic: Passband(low: -125_000, high: 125_000)
+        case .meshcore: Passband(low: -31_250, high: 31_250)
+        }
+    }
+
+    /// Common channels in the US, busiest first.
+    public var channels: [Int] {
+        switch self {
+        case .aprs: [144_390_000]
+        case .acars: [131_550_000, 130_025_000, 129_125_000, 130_425_000, 130_450_000]
+        case .vdl2: [136_650_000, 136_975_000, 136_700_000, 136_800_000]
+        // LongFast, the default.
+        case .meshtastic: [906_875_000]
+        case .meshcore: [910_525_000]
+        }
+    }
+}
+
 /// Passband edges in Hz relative to the carrier.
 public struct Passband: Codable, Sendable, Equatable {
     public var low: Int

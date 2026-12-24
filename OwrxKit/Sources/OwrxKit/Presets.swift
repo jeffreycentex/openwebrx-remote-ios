@@ -16,14 +16,14 @@ public enum PresetFile {
     public static let maxPresets = 30
     public static let maxNameLength = 10
 
-    /// NOAA Weather Radio and FRS/GMRS, as in the desktop client.
+    /// NOAA Weather Radio and FRS/GMRS. Leaves out the desktop client's FRS 8-14:
+    /// they are 467 MHz simplex channels, outside the usual FRS/GMRS profile.
     public static var defaults: [Preset] {
         func list(_ name: (Int) -> String, _ first: Int, _ khz: [Double]) -> [Preset] {
             khz.enumerated().map { Preset(name: name(first + $0), frequencyHz: Int(($1 * 1000).rounded()), mode: .nfm) }
         }
         return list({ "WX\($0)" }, 1, [162_400, 162_425, 162_450, 162_475, 162_500, 162_525, 162_550])
             + list({ "FRS/GMRS \($0)" }, 1, (0..<7).map { 462_562.5 + Double($0) * 25 })
-            + list({ "FRS \($0)" }, 8, (0..<7).map { 467_562.5 + Double($0) * 25 })
             + list({ "GMRS \($0)" }, 15, (0..<8).map { 462_550 + Double($0) * 25 })
     }
 

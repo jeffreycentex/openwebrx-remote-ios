@@ -1,5 +1,6 @@
 import Foundation
 import MediaPlayer
+import UIKit
 
 /// Lock Screen / Control Center "Now Playing" info and remote commands
 /// (headphone buttons, CarPlay, Bluetooth controls).
@@ -69,7 +70,8 @@ final class NowPlayingController {
     }
 
     /// `title`: e.g. "10,000.000 kHz AM". `subtitle`: the receiver's name.
-    func update(title: String, subtitle: String, isPlaying: Bool) {
+    /// `artwork`: HD Radio art or station logo.
+    func update(title: String, subtitle: String, isPlaying: Bool, artwork: UIImage? = nil) {
         var info: [String: Any] = [:]
         info[MPMediaItemPropertyTitle] = title
         info[MPMediaItemPropertyArtist] = subtitle
@@ -77,7 +79,13 @@ final class NowPlayingController {
         info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
         info[MPNowPlayingInfoPropertyIsLiveStream] = true
         info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+        if let artwork { info[MPMediaItemPropertyArtwork] = Self.item(artwork) }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    /// Nonisolated: MediaPlayer asks for the image on a thread of its choosing.
+    private nonisolated static func item(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
 
     /// Removes the Now Playing info and all command handlers.

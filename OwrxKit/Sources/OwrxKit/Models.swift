@@ -13,26 +13,38 @@ public struct TuneState: Codable, Sendable, Equatable {
     public var dmrFilter: Int
     /// HD Radio program, 0 = HD1.
     public var hdProgram: Int
-    /// Server-side Packet/APRS decoder.
-    public var packet: Bool
+    /// Change it with `setDecoder`, which also sets the mode it needs.
+    public private(set) var decoder: PacketDecoder?
 
     public init(frequencyHz: Int = 100_300_000, mode: OwrxMode = .wfm, passband: Passband? = nil,
-                squelch: Int = TuneState.squelchOff, dmrFilter: Int = 3, hdProgram: Int = 0,
-                packet: Bool = false) {
+                squelch: Int = TuneState.squelchOff, dmrFilter: Int = 3, hdProgram: Int = 0) {
         self.frequencyHz = frequencyHz
         self.mode = mode
         self.passband = passband ?? mode.defaultPassband
         self.squelch = squelch
         self.dmrFilter = dmrFilter
         self.hdProgram = hdProgram
-        self.packet = packet
     }
+
+    /// Squelch would starve a decoder of weak signals.
+    public var hasSquelch: Bool { mode.hasSquelch && decoder == nil }
 
     public mutating func setMode(_ new: OwrxMode) {
         guard new != mode else { return }
         mode = new
         passband = new.defaultPassband
         hdProgram = 0
+        decoder = nil
+    }
+
+    public mutating func setDecoder(_ new: PacketDecoder?) {
+        guard new != decoder else { return }
+        if decoder?.passband != nil { passband = mode.defaultPassband }
+        if let new {
+            setMode(new.mode)
+            if let needed = new.passband { passband = needed }
+        }
+        decoder = new
     }
 }
 
@@ -44,6 +56,8 @@ public struct Span: Codable, Sendable, Equatable {
     public init(center: Int, rate: Int) { low = center - rate / 2; high = center + rate / 2 }
     public func contains(_ hz: Int) -> Bool { hz >= low && hz <= high }
     public var width: Int { high - low }
+    /// Inside, but not in the outer 5%, where receivers' filters fade signals.
+    func containsWell(_ hz: Int) -> Bool { hz >= low + width / 20 && hz <= high - width / 20 }
 }
 
 public struct Profile: Sendable, Equatable, Identifiable {
@@ -79,9 +93,10 @@ public struct Bookmark: Sendable, Equatable, Identifiable {
     public let name: String
     public let frequencyHz: Int
     public let mode: OwrxMode?
+    public let decoder: PacketDecoder?
     public var id: String { "\(frequencyHz)|\(name)" }
-    public init(name: String, frequencyHz: Int, mode: OwrxMode?) {
-        self.name = name; self.frequencyHz = frequencyHz; self.mode = mode
+    public init(name: String, frequencyHz: Int, mode: OwrxMode?, decoder: PacketDecoder? = nil) {
+        self.name = name; self.frequencyHz = frequencyHz; self.mode = mode; self.decoder = decoder
     }
 }
 
@@ -96,6 +111,17 @@ public struct HDProgram: Sendable, Equatable, Identifiable {
     public let name: String
     public init(id: Int, name: String) { self.id = id; self.name = name }
     public var label: String { name.isEmpty ? "HD\(id + 1)" : "HD\(id + 1) · \(name)" }
+}
+
+/// A picture sent over HD Radio: the station's logo or the current song's art.
+public struct HDImage: Sendable, Equatable {
+    public let frequencyHz: Int?
+    public let program: Int?
+    public let isLogo: Bool
+    public let data: Data
+    public init(frequencyHz: Int?, program: Int?, isLogo: Bool, data: Data) {
+        self.frequencyHz = frequencyHz; self.program = program; self.isLogo = isLogo; self.data = data
+    }
 }
 
 /// Normalized digital voice, HD Radio or RDS metadata.
@@ -122,17 +148,33 @@ public struct DigitalMetadata: Sendable, Equatable {
     }
 }
 
+/// A decoded APRS, AIS, radiosonde, ACARS, VDL2,
+/// Meshtastic or MeshCore message.
 public struct PacketMessage: Sendable, Equatable, Identifiable {
     public let id: UUID
     public var date: Date
+    /// 0 when the message didn't say.
     public var frequencyHz: Int
     public var mode: String
+    /// Callsign, or an aircraft's tail number.
     public var source: String
     public var destination: String
     public var path: String
     public var latitude: Double?
     public var longitude: Double?
     public var comment: String
+    /// ACARS and VDL2 only.
+    public var flight = ""
+    /// Not for APRS.
+    public var kind = ""
+    public var isAircraft: Bool { mode == "ACARS" || mode == "VDL2" }
+    public var isMesh: Bool { mode == PacketDecoder.meshtastic.label || mode == PacketDecoder.meshcore.label }
+
+    /// Mesh nodes repeat each other's packets, so the same one arrives by several routes.
+    public func isRepeat(of other: PacketMessage) -> Bool {
+        isMesh && mode == other.mode && kind == other.kind && source == other.source && !source.isEmpty
+            && comment == other.comment && destination == other.destination && abs(date.timeIntervalSince(other.date)) < 60
+    }
 
     public init(id: UUID = UUID(), date: Date, frequencyHz: Int, mode: String, source: String,
                 destination: String = "", path: String = "", latitude: Double? = nil,

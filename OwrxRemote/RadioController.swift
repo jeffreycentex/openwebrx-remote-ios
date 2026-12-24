@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Observation
 import OwrxKit
 import UIKit
@@ -52,6 +53,13 @@ final class RadioController {
         get { settings.themeID }
         set { settings.themeID = newValue }
     }
+    var meshChannels: [String] {
+        get { settings.meshChannels }
+        set {
+            settings.meshChannels = newValue
+            if let session { Task { await session.setMeshChannels(newValue) } }
+        }
+    }
     var dsp: DSPSettings {
         get { settings.dsp }
         set {
@@ -85,13 +93,17 @@ final class RadioController {
     private(set) var profileID: String?
     private(set) var span: Span?
     private(set) var serverModes: Set<OwrxMode> = []
-    private(set) var hasPacketDecoder = false
+    private(set) var decoders: Set<PacketDecoder> = []
     private(set) var bookmarks: [Bookmark] = []
     private(set) var signalDB: Double?
     private(set) var squelchMargin = 10.0
     private(set) var audioFormatText: String?
     private(set) var isReceivingAudio = false
-    private(set) var digital = DigitalTracker()
+    private(set) var digital = DigitalTracker() {
+        didSet { if digital.image != oldValue.image { hdArtwork = digital.image.flatMap { Self.decode($0.data) } } }
+    }
+    /// The song's art or the station's logo, on HD Radio.
+    private(set) var hdArtwork: UIImage?
     private(set) var packets: [PacketMessage] = []
     private(set) var log: [LogLine] = []
     private(set) var isRecording = false
@@ -108,7 +120,13 @@ final class RadioController {
         serverModes.isEmpty ? OwrxMode.analog : OwrxMode.analog.filter(serverModes.contains)
     }
     var voiceModes: [OwrxMode] { OwrxMode.digitalVoice.filter(serverModes.contains) }
-    var profileName: String { profiles.first { $0.id == profileID }?.name ?? "Profile" }
+    /// Without the SDR's name when every profile starts with the same one.
+    var profileName: String {
+        guard let name = profiles.first(where: { $0.id == profileID })?.name else { return "Profile" }
+        guard profiles.count > 1, let space = name.firstIndex(of: " ") else { return name }
+        let prefix = name[...space]
+        return profiles.allSatisfy { $0.name.hasPrefix(prefix) } ? String(name.dropFirst(prefix.count)) : name
+    }
 
     var receiverTitle: String {
         if !settings.serverName.isEmpty { return settings.serverName }
@@ -212,13 +230,14 @@ final class RadioController {
         guard self.session === session else { return } // disconnected meanwhile
         startConsumers(session)
         await session.setWantsWaterfall(waterfall.isWanted)
+        await session.setMeshChannels(settings.meshChannels)
         await session.connect()
         refreshSystemUI()
     }
 
     func disconnect() {
         guard let session else {
-            if status == .failed { status = .idle; statusText = "Not connected" }
+            dismissError()
             return
         }
         self.session = nil
@@ -237,9 +256,14 @@ final class RadioController {
         refreshSystemUI()
     }
 
+    /// Hides the error line; the log keeps the message.
+    func dismissError() {
+        if status == .failed { status = .idle; statusText = "Not connected" }
+    }
+
     private func resetServerState() {
         receiver = nil; clients = nil; profiles = []; profileID = nil; span = nil
-        serverModes = []; hasPacketDecoder = false; bookmarks = []
+        serverModes = []; decoders = []; bookmarks = []
         signalDB = nil; audioFormatText = nil; isReceivingAudio = false
         digital.clearLive()
         waterfall.clear()
@@ -351,9 +375,9 @@ final class RadioController {
                 offlineTune = nil
                 apply(wanted)
             }
-        case .modes(let modes, let hasPacket):
+        case .modes(let modes, let decoders):
             serverModes = modes
-            hasPacketDecoder = hasPacket
+            self.decoders = decoders
         case .bookmarks(let list): bookmarks = list
         case .details(let details): receiver = details
         case .clients(let count): clients = count
@@ -363,9 +387,17 @@ final class RadioController {
         case .metadata(let metadata):
             digital.update(metadata, frequencyHz: tune.frequencyHz)
             refreshSystemUI()
+        case .hdImage(let image):
+            // One for the previous station or program may still be on its way.
+            guard tune.mode == .hdr, image.program ?? tune.hdProgram == tune.hdProgram,
+                  abs((image.frequencyHz ?? tune.frequencyHz) - tune.frequencyHz) < 100_000 else { break }
+            digital.update(image)
+            refreshSystemUI()
         case .packet(let packet):
+            // The receiver already drops Meshtastic's repeats.
+            if packet.mode == PacketDecoder.meshcore.label, packets.prefix(20).contains(where: packet.isRepeat) { break }
             packets.insert(packet, at: 0)
-            if packets.count > 200 { packets.removeLast() }
+            if packets.count > 500 { packets.removeLast() }
         case .log(let text): if !text.isEmpty { show(text) }
         case .backoff: break
         }
@@ -373,12 +405,15 @@ final class RadioController {
 
     // MARK: Tuning
 
-    func tune(hz: Int, mode: OwrxMode? = nil) {
+    /// Choosing a mode turns the decoder off, unless one is given.
+    func tune(hz: Int, mode: OwrxMode? = nil, decoder: PacketDecoder? = nil) {
         var new = tune
         new.frequencyHz = min(max(hz, FrequencyText.validHz.lowerBound), FrequencyText.validHz.upperBound)
-        if let mode { new.setMode(mode) }
+        if let mode = decoder?.mode ?? mode {
+            new.setDecoder(decoder.flatMap { canUse($0) ? $0 : nil })
+            new.setMode(mode)
+        }
         if new.frequencyHz != tune.frequencyHz { new.hdProgram = 0 }
-        if new.mode != .nfm { new.packet = false }
         apply(new)
     }
 
@@ -392,12 +427,8 @@ final class RadioController {
         apply(new)
     }
 
-    func togglePacket() {
-        update {
-            $0.packet.toggle()
-            if $0.packet { $0.setMode(.nfm) }
-        }
-    }
+    /// The receiver has it, or we aren't connected and can't tell yet.
+    func canUse(_ decoder: PacketDecoder) -> Bool { !hasSession || decoders.contains(decoder) }
 
     func autoSquelch() {
         guard let signalDB else { return }
@@ -560,8 +591,15 @@ final class RadioController {
         }
         let title = "\(FrequencyText.full(tune.frequencyHz)) MHz \(tune.mode.label)"
         nowPlaying.update(title: song ?? title, subtitle: song == nil ? receiverTitle : title,
-                          isPlaying: status == .streaming)
+                          isPlaying: status == .streaming, artwork: hdArtwork)
         refreshLiveActivity()
+    }
+
+    /// Images come from strangers over the air, so the decoded size is limited.
+    private static func decode(_ data: Data) -> UIImage? {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 600] as CFDictionary
+        return CGImageSourceCreateWithData(data as CFData, nil)
+            .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }.map { UIImage(cgImage: $0) }
     }
 
     private func refreshLiveActivity() {

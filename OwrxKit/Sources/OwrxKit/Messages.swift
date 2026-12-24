@@ -45,18 +45,19 @@ public enum ServerMessage: Sendable, Equatable {
     case handshake(version: String)
     case config(ServerConfig)
     case profiles([Profile])
-    case modes(Set<OwrxMode>, hasPacket: Bool)
+    case modes(Set<OwrxMode>, decoders: Set<PacketDecoder>)
     case bookmarks([Bookmark])
     case details(ReceiverDetails)
     case clients(Int)
     case sMeter(dB: Double)
     case metadata(DigitalMetadata)
+    case hdImage(HDImage)
     case packet(PacketMessage)
     case log(String)
     case backoff(String)
 
     /// Parses a text frame; nil for messages the app doesn't use.
-    public static func parse(_ text: String, now: Date = Date()) -> ServerMessage? {
+    public static func parse(_ text: String, meshChannels: [MeshChannel] = [], now: Date = Date()) -> ServerMessage? {
         if text.hasPrefix("CLIENT DE SERVER") {
             let version = text.split(separator: " ").first { $0.hasPrefix("version=") }
             return .handshake(version: version.map { String($0.dropFirst(8)) } ?? "")
@@ -79,7 +80,7 @@ public enum ServerMessage: Sendable, Equatable {
             })
         case "modes":
             let ids = list.compactMap { $0["modulation"] as? String }
-            return .modes(Set(ids.compactMap(OwrxMode.init(rawValue:))), hasPacket: ids.contains("packet"))
+            return .modes(Set(ids.compactMap(OwrxMode.init(rawValue:))), decoders: Set(ids.compactMap(PacketDecoder.init(rawValue:))))
         case "bookmarks", "dial_frequencies":
             // Dial frequencies are the band plan's digimode markers; the app
             // shows only the server's bookmarks.
@@ -87,7 +88,8 @@ public enum ServerMessage: Sendable, Equatable {
             return .bookmarks(list.compactMap { item in
                 guard let hz = integer(item["frequency"]) else { return nil }
                 return Bookmark(name: text_(item["name"]), frequencyHz: hz,
-                                mode: OwrxMode(name: text_(item["modulation"])))
+                                mode: OwrxMode(name: text_(item["modulation"])),
+                                decoder: PacketDecoder(rawValue: text_(item["modulation"])))
             })
         case "receiver_details":
             return .details(ReceiverDetails(name: text_(dict["receiver_name"]),
@@ -98,9 +100,9 @@ public enum ServerMessage: Sendable, Equatable {
             guard let linear = number(value) else { return nil }
             return .sMeter(dB: linear > 0 ? max(-150, 10 * log10(linear)) : -150)
         case "metadata":
-            return parseMetadata(dict).map(ServerMessage.metadata)
+            return parseHDImage(dict).map(ServerMessage.hdImage) ?? parseMetadata(dict).map(ServerMessage.metadata)
         case "secondary_demod":
-            return parsePacket(dict, now: now).map(ServerMessage.packet)
+            return parsePacket(dict, meshChannels: meshChannels, now: now).map(ServerMessage.packet)
         case "log_message", "sdr_error", "demodulator_error":
             return .log(text_(value))
         default:
@@ -141,6 +143,15 @@ public enum ServerMessage: Sendable, Equatable {
         config.allowCenterChanges = dict["allow_center_freq_changes"] as? Bool
         config.squelchMargin = number(dict["squelch_auto_margin"])
         return config
+    }
+
+    /// Station logos have file names like "SLKCYY$$010001.jpg".
+    static func parseHDImage(_ dict: [String: Any]) -> HDImage? {
+        guard text_(dict["mode"]) == "HDR", dict["image"] != nil,
+              let base64 = dict["data"] as? String, base64.utf8.count < 1_000_000,
+              let data = Data(base64Encoded: base64), !data.isEmpty else { return nil }
+        return HDImage(frequencyHz: integer(dict["frequency"]), program: integer(dict["program"]),
+                       isLogo: text_(dict["file"]).hasPrefix("SL"), data: data)
     }
 
     static func parseMetadata(_ dict: [String: Any]) -> DigitalMetadata? {
@@ -193,8 +204,76 @@ public enum ServerMessage: Sendable, Equatable {
         }
     }
 
-    static func parsePacket(_ dict: [String: Any], now: Date) -> PacketMessage? {
+    private static func timestamp(_ dict: [String: Any], now: Date) -> Date {
+        guard let stamp = number(dict["timestamp"]), stamp > 0 else { return now }
+        return Date(timeIntervalSince1970: stamp > 1e11 ? stamp / 1000 : stamp)
+    }
+
+    /// Leaves out acknowledgements and other link traffic, which carry neither
+    /// text nor a position and would fill the log within minutes.
+    private static func parseAircraft(_ dict: [String: Any], mode: String, now: Date) -> PacketMessage? {
+        let text = text_(dict["message"]).replacingOccurrences(of: "\r\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let latitude = number(dict["lat"]), longitude = number(dict["lon"])
+        guard !text.isEmpty || (latitude != nil && longitude != nil) else { return nil }
+        let tail = text_(dict["aircraft"])
+        var packet = PacketMessage(date: timestamp(dict, now: now), frequencyHz: integer(dict["freq"]) ?? 0, mode: mode,
+                                   source: tail.isEmpty ? text_(dict["icao"]) : tail,
+                                   latitude: latitude, longitude: longitude, comment: text)
+        packet.flight = text_(dict["flight"])
+        packet.kind = text_(dict["type"])
+        return packet
+    }
+
+    private static func weather(_ dict: [String: Any]) -> String? {
+        guard let wx = dict["weather"] as? [String: Any] else { return nil }
+        var bits: [String] = []
+        if let v = number(wx["temperature"]) { bits.append(String(format: "%.1f°C", v)) }
+        if let v = number(wx["humidity"]) { bits.append(String(format: "%.0f%%", v)) }
+        if let v = number(wx["barometricpressure"]) { bits.append(String(format: "%.1f hPa", v)) }
+        return bits.isEmpty ? nil : "WX: " + bits.joined(separator: " ")
+    }
+
+    /// Fields from OpenWebRX+ `owrx/meshtastic.py`. Without a "type", the
+    /// packet uses a private key; its header still says who sent it.
+    private static func parseMeshtastic(_ dict: [String: Any], now: Date) -> PacketMessage? {
+        func node(_ id: String, _ names: String...) -> String {
+            for name in names { if case let text = text_(dict[name]), !text.isEmpty { return text } }
+            guard let number = integer(dict[id]), number >= 0, number < 0xFFFF_FFFF else { return "" }
+            return String(format: "!%08x", number)
+        }
+        let source = node("src", "longName", "nickName")
+        guard !source.isEmpty else { return nil }
+        let type = text_(dict["type"])
+        var parts: [String] = []
+        if case let text = text_(dict["message"]), !text.isEmpty { parts.append(text) }
+        if type.hasPrefix("NODEINFO"), case let device = text_(dict["device"]), !device.isEmpty { parts.append(device) }
+        if type.hasPrefix("POSITION"), let altitude = integer(dict["altitude"]) { parts.append("Altitude \(altitude) m") }
+        if let volts = number(dict["battery"]) { parts.append(String(format: "Battery %.2f V", volts)) }
+        if let use = number(dict["channelUse"]) { parts.append(String(format: "Channel use %.0f%%", use)) }
+        if let weather = weather(dict) { parts.append(weather) }
+
+        var packet = PacketMessage(date: timestamp(dict, now: now), frequencyHz: integer(dict["freq"]) ?? 0,
+                                   mode: PacketDecoder.meshtastic.label, source: source,
+                                   destination: node("dst", "dstLongName", "dstNickName"),
+                                   path: text_(dict["comment"]),
+                                   latitude: number(dict["lat"]), longitude: number(dict["lon"]),
+                                   comment: parts.joined(separator: " | "))
+        // "TEXT_MESSAGE_APP" → "Text message"
+        packet.kind = type.isEmpty ? "Encrypted"
+            : type.replacingOccurrences(of: "_APP", with: "").replacingOccurrences(of: "_", with: " ").lowercased().capitalizedFirst
+        return packet
+    }
+
+    static func parsePacket(_ dict: [String: Any], meshChannels: [MeshChannel], now: Date) -> PacketMessage? {
         let mode = text_(dict["mode"]).uppercased()
+        if mode == "ACARS" || mode == "VDL2" { return parseAircraft(dict, mode: mode, now: now) }
+        if mode == "LORA" {
+            // Without a good checksum, it's mostly noise.
+            guard integer(dict["crc"]) == 1, let data = Data(base64Encoded: text_(dict["payload"])) else { return nil }
+            return MeshCore.parse(data, frequencyHz: integer(dict["freq"]) ?? 0, channels: meshChannels, now: now)
+        }
+        if mode == "MESHTASTIC" { return parseMeshtastic(dict, now: now) }
         guard ["APRS", "AIS", "SONDE", "PACKET"].contains(mode) else { return nil }
         var msg = dict
         if text_(msg["type"]) == "thirdparty", let inner = msg["forwarded"] as? [String: Any] { msg = inner }
@@ -204,10 +283,6 @@ public enum ServerMessage: Sendable, Equatable {
         var source = text_(msg["source"])
         if type == "item" || type == "object", case let name = text_(msg[type]), !name.isEmpty { source = name }
 
-        var date = now
-        if let stamp = number(msg["timestamp"]), stamp > 0 {
-            date = Date(timeIntervalSince1970: stamp > 1e11 ? stamp / 1000 : stamp)
-        }
         var parts: [String] = []
         if case let comment = text_(msg["comment"]), !comment.isEmpty { parts.append(comment) }
         if case let body = text_(msg["message"]), !body.isEmpty {
@@ -215,19 +290,17 @@ public enum ServerMessage: Sendable, Equatable {
             parts.append(to.isEmpty ? body : "@\(to): \(body)")
         }
         if case let status = text_(msg["status"]), !status.isEmpty { parts.append(status) }
-        if let wx = msg["weather"] as? [String: Any] {
-            var bits: [String] = []
-            if let v = number(wx["temperature"]) { bits.append(String(format: "%.1f°C", v)) }
-            if let v = number(wx["humidity"]) { bits.append(String(format: "%.0f%%", v)) }
-            if let v = number(wx["barometricpressure"]) { bits.append(String(format: "%.1f hPa", v)) }
-            if !bits.isEmpty { parts.append("WX: " + bits.joined(separator: " ")) }
-        }
+        if let weather = weather(msg) { parts.append(weather) }
         let path = (msg["path"] as? [Any])?.map(text_).joined(separator: ",") ?? text_(msg["path"])
-        return PacketMessage(date: date, frequencyHz: 0, mode: mode, source: source,
+        return PacketMessage(date: timestamp(msg, now: now), frequencyHz: integer(dict["freq"]) ?? 0, mode: mode, source: source,
                              destination: text_(msg["destination"]), path: path,
                              latitude: number(msg["lat"]), longitude: number(msg["lon"]),
                              comment: parts.joined(separator: " | "))
     }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 /// Client → server messages.
@@ -263,12 +336,13 @@ public enum ClientMessage {
 }
 
 enum DSPValue: Sendable, Equatable {
-    case int(Int), bool(Bool), string(String)
+    case int(Int), bool(Bool), string(String), null
     var any: Any {
         switch self {
         case .int(let v): v
         case .bool(let v): v
         case .string(let v): v
+        case .null: NSNull()
         }
     }
 }
