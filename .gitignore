@@ -25,3 +25,6 @@ OwrxRemote.xcodeproj/
 OwrxRemote/Info.plist
 OwrxRemoteWidgets/Info.plist
 __pycache__/
+
+# Review notes with the real receiver address
+*.local.md
