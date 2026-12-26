@@ -122,6 +122,24 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
+  # Takes the App Store screenshots (tools/screenshots.sh) and tests the
+  # waterfall's gestures. Both need the demo receiver.
+  OwrxRemoteUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: OwrxRemoteUITests
+    dependencies:
+      - target: OwrxRemote
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.n5snt.OwrxRemote.UITests
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: "B2Q25RTCVC" # same team ID as the app target above
+        GENERATE_INFOPLIST_FILE: "YES"
+
 # Shared scheme, so `xcodebuild -scheme OwrxRemote` works from the command
 # line without opening Xcode first.
 schemes:
@@ -131,5 +149,12 @@ schemes:
         OwrxRemote: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - OwrxRemoteUITests
+      environmentVariables:
+        # Set by tools/screenshots.sh; empty skips the UI tests.
+        DEMO_RECEIVER: "$(DEMO_RECEIVER)"
     archive:
       config: Release

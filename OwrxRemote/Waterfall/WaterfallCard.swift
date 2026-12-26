@@ -10,7 +10,6 @@ struct WaterfallCard: View {
     @Environment(RadioController.self) private var radio
     @State private var showsLevels = false
     @State private var tapCount = 0
-    @State private var dragStart: WaterfallViewport?
     @State private var pinchStart: WaterfallViewport?
 
     private var waterfall: WaterfallController { radio.waterfall }
@@ -118,7 +117,7 @@ struct WaterfallCard: View {
         .frame(width: width, height: height)
         .contentShape(Rectangle())
         .gesture(tap(width: width))
-        .simultaneousGesture(pan(width: width))
+        .gesture(pan(width: width))
         .simultaneousGesture(pinch)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Waterfall")
@@ -194,20 +193,13 @@ struct WaterfallCard: View {
         }
     }
 
-    private func pan(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { value in
-                guard pinchStart == nil, width > 0 else { return }
-                let start = dragStart ?? waterfall.viewport
-                if dragStart == nil {
-                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                    dragStart = start
-                }
-                var new = start
-                new.center -= value.translation.width / width * start.width
-                waterfall.setViewport(new)
-            }
-            .onEnded { _ in dragStart = nil }
+    private func pan(width: CGFloat) -> HorizontalPan {
+        HorizontalPan { distance in
+            guard pinchStart == nil, width > 0 else { return }
+            var new = waterfall.viewport
+            new.center -= distance / width * new.width
+            waterfall.setViewport(new)
+        }
     }
 
     private var pinch: some Gesture {
@@ -222,12 +214,43 @@ struct WaterfallCard: View {
                 new.center = anchor + (0.5 - value.startAnchor.x) * new.width
                 waterfall.setViewport(new)
             }
-            .onEnded { _ in pinchStart = nil; dragStart = nil }
+            .onEnded { _ in pinchStart = nil }
     }
 
     static func mhz(_ hz: Double) -> String { String(format: "%.3f MHz", hz / 1e6) }
     static func spanText(_ hz: Double) -> String {
         hz >= 1e6 ? String(format: "%.1f MHz", hz / 1e6) : String(format: "%.0f kHz", hz / 1e3)
+    }
+}
+
+/// A sideways drag. Up and down drags fail at once, so the page around the
+/// waterfall can scroll; a `DragGesture` would hold on to them.
+private struct HorizontalPan: UIGestureRecognizerRepresentable {
+    /// Called with the distance since the last call, in points.
+    let onMove: (CGFloat) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1 // two fingers zoom
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        guard pan.state == .began || pan.state == .changed else { return }
+        let distance = pan.translation(in: pan.view).x
+        pan.setTranslation(.zero, in: pan.view)
+        onMove(distance)
     }
 }
 
