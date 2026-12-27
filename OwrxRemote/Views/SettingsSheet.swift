@@ -31,19 +31,6 @@ struct SettingsSheet: View {
                     Text(radio.hasSession ? "Disconnect to change the address." : "Use https:// for a receiver behind a secure proxy.")
                 }
 
-                Section {
-                    SecureField(hasKey ? "Saved. Type to replace it" : "Magic key", text: $keyDraft)
-                        .onSubmit(saveKey)
-                    if hasKey {
-                        Button("Remove saved key", role: .destructive) {
-                            radio.setMagicKey("")
-                            hasKey = radio.hasMagicKey
-                        }
-                    }
-                } header: { Text("Magic key") } footer: {
-                    Text("Only needed if this receiver protects profile changes. Kept in the Keychain and used from the next connection.")
-                }
-
                 if !radio.settings.servers.isEmpty {
                     Section("Saved receivers") {
                         ForEach(radio.settings.servers) { server in
@@ -81,7 +68,21 @@ struct SettingsSheet: View {
 
                 Section {
                     NavigationLink("Connection log") { LogList() }
+                    Link("Privacy policy and support", destination: URL(string: "https://jeffreyrandow.org/projects/openwebrx-remote-ios/")!)
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                }
+
+                Section {
+                    SecureField(hasKey ? "Magic key saved. Type to replace it" : "Magic key (optional)", text: $keyDraft)
+                        .onSubmit(saveKey)
+                    if hasKey {
+                        Button("Remove saved key", role: .destructive) {
+                            radio.setMagicKey("")
+                            hasKey = radio.hasMagicKey
+                        }
+                    }
+                } header: { Text("Advanced") } footer: {
+                    Text("A magic key is only needed if this receiver protects profile changes. Kept in the Keychain and used from the next connection.")
                 }
             }
             .navigationTitle("Settings")

@@ -5,13 +5,22 @@ All notable changes to OWRX+ Remote for iOS. The format follows
 
 ## [Unreleased]
 
+Version 1.0.1 in `project.yml`, not submitted yet.
+
 ### Added
 
+- Link to the privacy policy and support page in Settings.
 - Privacy manifest: no tracking, no data collection.
 - `tools/demo_receiver.py`, a pretend receiver, and `tools/screenshots.sh`,
   which takes the App Store screenshots with it.
 - `tools/kiwi_blacklist.py` and `tools/kiwi_blacklist_firewall.py`, which apply
   the KiwiSDR blacklist to an OpenWebRX+ server.
+
+### Changed
+
+- The app and its Live Activity are named OWRX+ Remote, like the App Store page.
+- The magic key is at the bottom of Settings, under Advanced, and marked
+  optional. Saved keys still work.
 
 ### Fixed
 

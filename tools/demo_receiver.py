@@ -3,7 +3,7 @@
 
     python3 tools/demo_receiver.py [--host 127.0.0.1] [--port 8073] [--tone]
 
-Speaks just enough of the protocol for OpenWebRX Remote: profiles, waterfall,
+Speaks just enough of the protocol for OWRX+ Remote: profiles, waterfall,
 signal level, audio and decoded data. Everything it sends is invented: the
 stations, callsigns, aircraft and mesh nodes do not exist. Audio is silent
 unless --tone is given. Python standard library only.
@@ -197,7 +197,7 @@ class Client:
         headers = dict(line.split(": ", 1) for line in head.split("\r\n")[1:] if ": " in line)
         key = next((v for k, v in headers.items() if k.lower() == "sec-websocket-key"), None)
         if key is None:
-            body = b"Demo OpenWebRX receiver. Connect with OpenWebRX Remote.\n"
+            body = b"Demo OpenWebRX receiver. Connect with OWRX+ Remote.\n"
             self.writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: "
                               + str(len(body)).encode() + b"\r\n\r\n" + body)
             return False

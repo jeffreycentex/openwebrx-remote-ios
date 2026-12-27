@@ -13,12 +13,9 @@ since December 26, 2026. These files are for the next submission.
 
 ## Before the next submission
 
-- [ ] **The old name.** The store name is now OWRX+ Remote, but
-      `CFBundleDisplayName` in `project.yml` (app and widgets) is still
-      "OpenWebRX", and other app text uses the old name too.
-- [ ] **A privacy policy link in the app.** Guideline 5.1.1(i) asks for one
-      inside the app as well as in App Store Connect. The policy is online, but
-      Settings doesn't link to it yet.
+- [ ] **The store page.** The live description still starts with the old name, and
+      the subtitle is "OpenWebRX Remote for iOS". Paste the description from
+      `metadata.md` and choose a new subtitle.
 - [ ] **A receiver the reviewer can reach**, online during review. Fill in its
       address in `review-notes.md`.
 - [ ] **Test on a device** with a Release build: background audio, the Live

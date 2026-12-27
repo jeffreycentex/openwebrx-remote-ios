@@ -1,10 +1,10 @@
 import ActivityKit
 import Foundation
 
-/// Starts, updates and ends the OpenWebRX Live Activity (Lock Screen and
+/// Starts, updates and ends the app's Live Activity (Lock Screen and
 /// Dynamic Island). Local updates only: no push tokens.
 ///
-/// - `start` requests a new activity, then ends every other OpenWebRX activity
+/// - `start` requests a new activity, then ends every other activity of the app
 ///   (one from an earlier `start`, or one left over from a crash). Does nothing if the user has turned Live
 ///   Activities off for the app.
 /// - `update` is throttled: it sends immediately when the recording state,

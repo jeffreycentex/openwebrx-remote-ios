@@ -131,7 +131,7 @@ final class RadioController {
     var receiverTitle: String {
         if !settings.serverName.isEmpty { return settings.serverName }
         if let name = receiver?.name, !name.isEmpty { return name }
-        return settings.address.isEmpty ? "OpenWebRX" : settings.address
+        return settings.address.isEmpty ? "OWRX+ Remote" : settings.address
     }
 
     // MARK: Plumbing

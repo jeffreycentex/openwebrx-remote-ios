@@ -59,7 +59,7 @@ public enum PresetFile {
     }
 
     public static func format(_ presets: [Preset]) -> String {
-        "# OpenWebRX+ Remote quick-tune buttons: name, frequency in MHz[, mode]\n" + presets.map { p in
+        "# OWRX+ Remote quick-tune buttons: name, frequency in MHz[, mode]\n" + presets.map { p in
             let name = p.name.replacingOccurrences(of: ",", with: " ").split(whereSeparator: \.isNewline).joined(separator: " ")
             return "\(name), \(FrequencyText.mhz(p.frequencyHz))" + (p.mode.map { ", \($0.label)" } ?? "") + "\n"
         }.joined()

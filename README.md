@@ -46,7 +46,8 @@ Weak stations may never sync.
 
 1. Tap Connect and enter a receiver's address, such as `192.168.1.50:8073`. Use
    `https://` for one behind a secure proxy.
-2. Enter a magic key if the receiver protects profile changes.
+2. If the receiver protects profile changes, enter its magic key in Settings,
+   under Advanced.
 3. Tap the waterfall, a preset or the frequency to tune.
 
 The app doesn't include a list of receivers. Changing profile affects everyone
