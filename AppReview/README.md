@@ -1,6 +1,7 @@
 # App Review package
 
-For submitting OpenWebRX Remote 1.0 (build 1) to the App Store.
+OWRX+ Remote 1.0 has been on the [App Store](https://apps.apple.com/us/app/owrx-remote/id6851023848)
+since December 26, 2026. These files are for the next submission.
 
 | File | Use |
 |---|---|
@@ -10,28 +11,18 @@ For submitting OpenWebRX Remote 1.0 (build 1) to the App Store.
 | [compliance.md](compliance.md) | Export compliance, permissions and age rating |
 | [screenshots/](screenshots) | One folder per display size |
 
-## Before you submit
+## Before the next submission
 
-These need you; the package can't settle them.
-
-- [ ] **A receiver the reviewer can reach.** The app has no built-in receivers
-      or demo mode, so without one a reviewer sees an empty app. Guideline 2.1
-      asks for whatever is needed to review it. Use your own receiver, or one
-      whose owner agrees, that is reachable from the internet and stays up
-      during review. Then fill in `review-notes.md`.
-- [ ] **A privacy policy, online and linked in the app.** Guideline 5.1.1(i)
-      asks for a link both in App Store Connect and inside the app. **The app
-      has no such link yet.** Publish the draft in `privacy.md`, then add the
-      link to Settings.
-- [ ] **A support URL** with a way to contact you (guideline 1.5).
-- [ ] **The name.** The icon's label is "OpenWebRX", another project's name, and
-      guideline 5.2.1 covers names used without permission. Ask the OpenWebRX
-      and OpenWebRX+ developers, or change `CFBundleDisplayName` in
-      `project.yml` and the name in `metadata.md`.
-- [ ] **Review contact.** Name, phone and email, in App Store Connect only.
+- [ ] **The old name.** The store name is now OWRX+ Remote, but
+      `CFBundleDisplayName` in `project.yml` (app and widgets) is still
+      "OpenWebRX", and other app text uses the old name too.
+- [ ] **A privacy policy link in the app.** Guideline 5.1.1(i) asks for one
+      inside the app as well as in App Store Connect. The policy is online, but
+      Settings doesn't link to it yet.
+- [ ] **A receiver the reviewer can reach**, online during review. Fill in its
+      address in `review-notes.md`.
 - [ ] **Test on a device** with a Release build: background audio, the Live
-      Activity, and the local network prompt. The screenshots only exercised a
-      Debug build in the simulator.
+      Activity, and the local network prompt.
 
 ## Screenshots
 

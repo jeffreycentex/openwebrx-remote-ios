@@ -5,7 +5,7 @@ replacing each `TODO`. The app has no login, so leave "Sign-in required" off.
 
 ```
 WHAT THE APP DOES
-OpenWebRX Remote is a client for OpenWebRX+, open-source software that people run to share a radio receiver over the network. The app plays the audio and shows the spectrum the receiver sends. It only receives; it can't transmit.
+OWRX+ Remote is a client for OpenWebRX+, open-source software that people run to share a radio receiver over the network. The app plays the audio and shows the spectrum the receiver sends. It only receives; it can't transmit.
 
 The app has no account and no servers of its own. It connects only to the address the user enters.
 

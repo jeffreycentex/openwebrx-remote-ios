@@ -1,11 +1,26 @@
 # Changelog
 
-All notable changes to OpenWebRX Remote for iOS. The format follows
+All notable changes to OWRX+ Remote for iOS. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-Version 1.0 (build 1) in `project.yml`; nothing has been released yet.
+### Added
+
+- Privacy manifest: no tracking, no data collection.
+- `tools/demo_receiver.py`, a pretend receiver, and `tools/screenshots.sh`,
+  which takes the App Store screenshots with it.
+- `tools/kiwi_blacklist.py` and `tools/kiwi_blacklist_firewall.py`, which apply
+  the KiwiSDR blacklist to an OpenWebRX+ server.
+
+### Fixed
+
+- Dragging up or down on the waterfall scrolls the page.
+
+## [1.0] - 2026-12-26
+
+First release, on the [App Store](https://apps.apple.com/us/app/owrx-remote/id6851023848)
+as OWRX+ Remote.
 
 ### Added
 
@@ -31,7 +46,4 @@ Version 1.0 (build 1) in `project.yml`; nothing has been released yet.
 - Background audio, Now Playing controls and a Live Activity.
 - Side-by-side layout for the iPhone Duo's inner display and iPad, one column on
   iPhone and the Duo's cover display, and 11 themes.
-- Privacy manifest: no tracking, no data collection.
 - `owrx-probe`, which checks a receiver from the command line.
-- `tools/demo_receiver.py`, a pretend receiver, and `tools/screenshots.sh`,
-  which takes the App Store screenshots with it.

@@ -1,4 +1,6 @@
-# OpenWebRX Remote for iOS
+# OWRX+ Remote for iOS
+
+**[Download on the App Store](https://apps.apple.com/us/app/owrx-remote/id6851023848)** (free, needs iOS or iPadOS 27.1)
 
 A native SwiftUI client for OpenWebRX+ receivers: tune, listen, record and
 watch the waterfall. The layout is designed for the iPhone Duo's inner display
@@ -7,6 +9,9 @@ unfolded, and also runs half-folded, on the cover screen, and on iPhone and iPad
 It is the iOS companion to the desktop OpenWebRX client, with the look of
 KiwiSDR Remote. It leaves out rigctld, the HTTP API, the `ctl` command line and
 virtual audio cables.
+
+This is an independent app, not part of the OpenWebRX or OpenWebRX+ projects. It
+was called OpenWebRX Remote before its release.
 
 ![Tuned to a weather channel on the iPhone Duo's inner display](docs/screenshots/duo-listen.jpg)
 
@@ -110,7 +115,7 @@ simulators and writes every App Store size to `AppReview/screenshots`.
 ## Release
 
 See [CHANGELOG.md](CHANGELOG.md) for changes and [AppReview](AppReview/README.md)
-for the App Store submission, including what is still open.
+for the App Store text, review notes and what is still open.
 
 ## License
 

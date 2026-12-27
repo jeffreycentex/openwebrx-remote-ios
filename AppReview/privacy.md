@@ -24,13 +24,14 @@ Why, from the code:
 
 ## Draft privacy policy
 
-Have it checked, fill in the `TODO`s, and publish it at a public URL.
+The published policy is at <https://jeffreyrandow.org/projects/openwebrx-remote-ios/>.
+Its wording differs from this earlier draft.
 
-> **OpenWebRX Remote privacy policy**
+> **OWRX+ Remote privacy policy**
 >
 > Effective TODO
 >
-> OpenWebRX Remote does not collect, sell or share personal data. It has no
+> OWRX+ Remote does not collect, sell or share personal data. It has no
 > accounts, ads, analytics or tracking.
 >
 > **On your device.** The app keeps your settings, saved receivers, presets and

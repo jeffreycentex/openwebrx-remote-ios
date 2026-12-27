@@ -1,22 +1,21 @@
 # App Store metadata
 
-Limits are Apple's. Everything here is a draft to edit.
+Limits are Apple's. The name, subtitle, categories and URLs match the App Store
+page as of December 26, 2026. Its description still starts with the old name.
 
 **Name** (30 characters)
 
 ```
-OpenWebRX Remote
+OWRX+ Remote
 ```
-
-See the note about the name in [README.md](README.md).
 
 **Subtitle** (30 characters)
 
 ```
-Listen to remote SDR receivers
+OpenWebRX Remote for iOS
 ```
 
-**Category**: Utilities. Secondary: Music, or none.
+**Category**: Productivity. Secondary: Entertainment.
 
 **Promotional text** (170 characters)
 
@@ -33,7 +32,7 @@ sdr,radio,ham,receiver,waterfall,shortwave,dmr,aprs,acars,meshtastic,hd radio,sc
 **Description** (4000 characters)
 
 ```
-OpenWebRX Remote is a native client for OpenWebRX+ software-defined radio receivers. Connect to your own receiver, or one you have permission to use, and listen from anywhere.
+OWRX+ Remote is a native client for OpenWebRX+ software-defined radio receivers. Connect to your own receiver, or one you have permission to use, and listen from anywhere.
 
 You need the address of an OpenWebRX+ receiver. The app does not include or list any.
 
@@ -69,9 +68,9 @@ PRIVATE
 HD Radio usually needs 10 to 30 seconds to sync before there is any sound, and weak stations may never sync. Available modes and decoders depend on the receiver. Changing its profile affects everyone listening to the same radio.
 ```
 
-**What's New**: not available for a first version.
+**What's New**: needed from the next version on.
 
-**URLs**: Privacy policy: `TODO`. Support: `TODO`.
+**URLs**: Privacy policy and support: <https://jeffreyrandow.org/projects/openwebrx-remote-ios/>
 
 **Copyright**: `2026 Jeff Randow`
 
